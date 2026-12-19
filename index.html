@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="diamond">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Keeper.tape — Black Diamond TapeOut Runway &amp; Cross-Chain Vault</title>
+  <meta name="description" content="Black Diamond Edition: Zero-Web2 multichain DomainBinding runway matrix, 10-year lock vault, cross-chain SiteRegistry mirror, and perpetual engine for TapeOut." />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="diamond-ambient" aria-hidden="true"></div>
+
+  <div class="app-monolith">
+    <!-- Tier 1: Obsidian & Platinum Crown Header -->
+    <header class="crown-bar">
+      <div class="crown-inner">
+        <a href="#/radar" class="brand-crest" id="brandHome" aria-label="Keeper.tape Home">
+          <span class="diamond-emblem" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+              <polygon points="14,2 26,14 14,26 2,14" stroke="url(#platGrad)" stroke-width="1.6" fill="rgba(255,255,255,0.03)"/>
+              <polygon points="14,6.5 21.5,14 14,21.5 6.5,14" stroke="rgba(229,192,123,0.55)" stroke-width="1.1" fill="none"/>
+              <circle cx="14" cy="14" r="2.1" fill="#E5C07B"/>
+              <defs>
+                <linearGradient id="platGrad" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#FFFFFF"/>
+                  <stop offset="50%" stop-color="#94A3B8"/>
+                  <stop offset="100%" stop-color="#E5C07B"/>
+                </linearGradient>
+              </defs>
+            </svg>
+          </span>
+          <span class="brand-lockup">
+            <span class="brand-wordmark">KEEPER<span class="brand-dot">.TAPE</span></span>
+            <span class="brand-edition">BLACK DIAMOND // TAPEOUT OPS</span>
+          </span>
+        </a>
+
+        <!-- Center Faceted Command Omnibox -->
+        <form class="command-omnibox" id="globalSearchForm" autocomplete="off">
+          <span class="omnibox-diamond" aria-hidden="true">◆</span>
+          <input
+            type="text"
+            id="globalSearchInput"
+            placeholder="Command Lookup: 4246.0.tape · 1.2.501.tape · 1.3.1.tape · #4246@0 · 0x..."
+            aria-label="Inspect any .tape domain or ERC-6551 container"
+          />
+          <kbd class="kbd-tag">/</kbd>
+        </form>
+
+        <!-- Right Oracle & Wallet Deck -->
+        <div class="crown-controls">
+          <div class="oracle-jewels" id="marketTicker">
+            <div class="jewel-chip" title="Live $BEM price from PancakeSwap v3 on BNB Chain">
+              <span class="jewel-sym">$BEM</span>
+              <span class="jewel-val mono" id="tickerBem">—</span>
+            </div>
+            <div class="jewel-chip" title="TAP-11 cryptographically signed BNB/USD feed from official TapeAPI">
+              <span class="pulse-gem"></span>
+              <span class="jewel-sym">BNB</span>
+              <span class="jewel-val mono" id="tickerBnb">—</span>
+              <span class="jewel-proof" id="tickerTap11">TAP-11</span>
+            </div>
+            <div class="jewel-chip hide-md" title="On-Chain Chainlink ETH/USD on Base Mainnet">
+              <span class="jewel-sym">ETH</span>
+              <span class="jewel-val mono" id="tickerEth">—</span>
+            </div>
+          </div>
+
+          <button class="facet-icon-btn" id="themeToggleBtn" type="button" title="Toggle Black Diamond / Platinum Light">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <polygon points="12,2 22,12 12,22 2,12"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          </button>
+
+          <button class="facet-icon-btn" id="globalRefreshBtn" type="button" title="Re-sync all 3 blockchains">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+              <polyline points="21 3 21 9 15 9"/>
+            </svg>
+          </button>
+
+          <button class="btn-platinum-wallet" id="connectWalletBtn" type="button">
+            <span class="wallet-facet">◆</span>
+            <span id="walletBtnText">CONNECT WALLET</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Tier 2: Panoramic Faceted Mode Deck + Live UUPS Guard Strip -->
+      <div class="command-ribbon">
+        <div class="ribbon-inner">
+          <nav class="mode-deck" aria-label="Primary Modules">
+            <button class="mode-tab active" data-tab="radar" type="button">
+              <span class="mode-num mono">01</span>
+              <span class="mode-diamond">◆</span>
+              <span class="mode-title">Runway Matrix</span>
+              <span class="mode-count mono" id="navCountRadar">0</span>
+            </button>
+
+            <button class="mode-tab" data-tab="renew" type="button">
+              <span class="mode-num mono">02</span>
+              <span class="mode-diamond">◆</span>
+              <span class="mode-title">10Y Lock Vault</span>
+              <span class="mode-count count-gold" id="navBadgePromo">0 FEE</span>
+            </button>
+
+            <button class="mode-tab" data-tab="mirror" type="button">
+              <span class="mode-num mono">03</span>
+              <span class="mode-diamond">◆</span>
+              <span class="mode-title">MultiTape Mirror</span>
+              <span class="mode-count count-ice">3-CHAIN</span>
+            </button>
+
+            <button class="mode-tab" data-tab="perpetual" type="button">
+              <span class="mode-num mono">04</span>
+              <span class="mode-diamond">◆</span>
+              <span class="mode-title">Perpetual Engine</span>
+            </button>
+
+            <button class="mode-tab" data-tab="alerts" type="button">
+              <span class="mode-num mono">05</span>
+              <span class="mode-diamond">◆</span>
+              <span class="mode-title">Guardian Sentinel</span>
+              <span class="mode-count mono" id="navCountWatch">0</span>
+            </button>
+          </nav>
+
+          <div class="ribbon-telemetry">
+            <div class="uups-strip" id="sidebarRpcStatus" title="Direct browser RPC calls verified against TapeKit ERC-1967 pinned implementations">
+              <span class="mono muted">SYNCING CHAINS…</span>
+            </div>
+            <div class="spec-quick-bar" id="sidebarQuickChips">
+              <span class="micro-tag">SPEC §2:</span>
+              <button type="button" class="chip" data-inspect="4246.0.tape">4246.0.tape</button>
+              <button type="button" class="chip" data-inspect="1.1498.tape">1.1498.tape</button>
+              <button type="button" class="chip" data-inspect="1.2.501.tape">1.2.501.tape</button>
+              <button type="button" class="chip" data-inspect="1.3.1.tape">1.3.1.tape</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Panoramic Full-Width Vault Stage -->
+    <main class="vault-stage" id="mainCanvas">
+      <!-- Dynamically sculpted by src/app.js -->
+    </main>
+
+    <!-- Architectural Footer Signature -->
+    <footer class="diamond-footer">
+      <div class="footer-inner">
+        <div class="footer-left">
+          <span class="footer-gem">◆</span>
+          <span class="mono">KEEPER.TAPE // BLACK DIAMOND EDITION</span>
+          <span class="footer-sep">·</span>
+          <span class="muted">100% Zero-Web2 Pure Client · Direct Mainnet RPCs (BNB #56 · X Layer #196 · Base #8453)</span>
+        </div>
+        <div class="footer-right mono">
+          <span class="pill-pure">A+ SPEC §8 VERIFIED</span>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Mobile Bottom Faceted Dock -->
+    <nav class="mobile-dock" aria-label="Mobile Navigation">
+      <button class="dock-item active" data-tab="radar" type="button"><span>01</span>Matrix</button>
+      <button class="dock-item" data-tab="renew" type="button"><span>02</span>Vault</button>
+      <button class="dock-item" data-tab="mirror" type="button"><span>03</span>Mirror</button>
+      <button class="dock-item" data-tab="perpetual" type="button"><span>04</span>Engine</button>
+      <button class="dock-item" data-tab="alerts" type="button"><span>05</span>Sentinel</button>
+    </nav>
+  </div>
+
+  <!-- Verified On-Chain File Modal (Source + Sandboxed Preview + Zero-Web2 Purity Audit) -->
+  <div class="modal-backdrop hidden" id="fileModal" role="dialog" aria-modal="true" aria-labelledby="fileModalTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <div>
+          <div class="micro-label" id="fileModalMeta">SITE REGISTRY · VERIFIED READ</div>
+          <h3 class="modal-title mono" id="fileModalTitle">/index.html</h3>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div class="seg-group" id="fileModalTabs">
+            <button type="button" class="seg-btn active" data-fmodal-tab="source">Source</button>
+            <button type="button" class="seg-btn" data-fmodal-tab="preview">Sandboxed Preview</button>
+            <button type="button" class="seg-btn" data-fmodal-tab="purity">Zero-Web2 Purity</button>
+          </div>
+          <button class="facet-icon-btn" id="closeFileModalBtn" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="modal-sha-strip" id="fileModalShaStrip"></div>
+      <pre class="code-viewer mono" id="fileModalContent">Loading bytes directly from SiteRegistry...</pre>
+      <div class="sandbox-wrap hidden" id="fileModalPreviewWrap">
+        <div class="sandbox-notice">Strict <code>&lt;iframe sandbox=""&gt;</code> isolated preview — JavaScript execution, forms, and parent access disabled.</div>
+        <iframe id="fileModalIframe" class="sandbox-iframe" sandbox="" referrerpolicy="no-referrer" title="Sandboxed DeWEB Preview"></iframe>
+      </div>
+      <div class="purity-panel hidden" id="fileModalPurityWrap"></div>
+    </div>
+  </div>
+
+  <!-- High-Res Black Diamond Runway Proof Card PNG Modal -->
+  <div class="modal-backdrop hidden" id="proofModal" role="dialog" aria-modal="true" aria-labelledby="proofModalTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <div>
+          <div class="micro-label">BLACK DIAMOND CERTIFICATE · 1200×675 PNG</div>
+          <h3 class="modal-title mono" id="proofModalTitle">Runway Proof Card</h3>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button type="button" class="btn btn-sm btn-emerald" id="downloadProofPngBtn">Download PNG</button>
+          <button class="facet-icon-btn" id="closeProofModalBtn" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="proof-preview-wrap">
+        <img id="proofModalImg" class="proof-img" alt="Keeper.tape Black Diamond Runway Proof Card" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
