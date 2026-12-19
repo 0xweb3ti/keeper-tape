@@ -2,6 +2,7 @@
 // Official mainnet addresses sourced from TapeOutProtocol/TapeKit (SPEC.md §3, §5, Appendix B)
 
 export const IMPL_SLOT = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc';
+export const MULTICALL3_ADDRESS = '0xcA11bde05977b3631167028862bE2a173976CA11'; // Deployed identically on BNB (56), X Layer (196), Base (8453)
 export const CHUNK_MAX_BYTES = 24000;      // Verified on-chain: SiteRegistry.CHUNK_MAX() = 24000
 export const MAX_FILE_CHUNKS = 350;        // Verified on-chain: SiteRegistry.CHUNKS_MAX() = 350
 export const MAX_FILE_BYTES = CHUNK_MAX_BYTES * MAX_FILE_CHUNKS; // 8,400,000 bytes
@@ -108,10 +109,11 @@ export const NETWORKS = Object.freeze({
     fallbackNativeUsd: 1560.22,
     ...L2_CONTRACTS,
     rpcs: Object.freeze([
-      { url: 'https://mainnet.base.org', maxBatch: 10, label: 'Coinbase Base' },
       { url: 'https://1rpc.io/base', maxBatch: 10, label: '1RPC Base' },
-      { url: 'https://8453.rpc.thirdweb.com', maxBatch: 10, label: 'Thirdweb' },
-      { url: 'https://base.drpc.org', maxBatch: 3, label: 'dRPC' },
+      { url: 'https://base.meowrpc.com', maxBatch: 10, label: 'MeowRPC Base' },
+      { url: 'https://8453.rpc.thirdweb.com', maxBatch: 10, label: 'Thirdweb Base' },
+      { url: 'https://base.gateway.tenderly.co', maxBatch: 10, label: 'Tenderly Base' },
+      { url: 'https://mainnet.base.org', maxBatch: 10, label: 'Coinbase Base' },
     ]),
   }),
 });

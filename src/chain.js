@@ -16,9 +16,9 @@ import {
   CHUNK_MAX_BYTES,
   RANGE_READ_BYTES,
   networkByArea,
-} from './config.js?v=bd2';
-import { SEL, keccakHex, encodeCall, sha256Hex, toChecksumAddress } from './crypto.js?v=bd2';
-import { rpcRequest, rpcBatch } from './rpc.js?v=bd2';
+} from './config.js?v=bd3';
+import { SEL, keccakHex, encodeCall, sha256Hex, toChecksumAddress } from './crypto.js?v=bd3';
+import { rpcRequest, rpcBatch } from './rpc.js?v=bd3';
 
 async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 3500) {
   const ctl = new AbortController();
@@ -214,26 +214,24 @@ export async function fetchMarketTelemetry(onUpdate) {
  */
 export async function fetchChainStatus(chainKey) {
   const net = NETWORKS[chainKey];
-  const [blockHex, gasHex, batchRes] = await Promise.all([
-    rpcRequest(chainKey, 'eth_blockNumber'),
-    rpcRequest(chainKey, 'eth_gasPrice'),
-    rpcBatch(chainKey, [
-      { to: net.factory, sel: SEL.cpuCount, out: ['uint'] },
-      { to: net.binding, sel: SEL.monthlyFee, out: ['uint'] },
-      { method: 'eth_getStorageAt', params: [net.registry, IMPL_SLOT, 'latest'] },
-      { method: 'eth_getStorageAt', params: [net.binding, IMPL_SLOT, 'latest'] },
-    ]),
+  const batchRes = await rpcBatch(chainKey, [
+    { method: 'eth_blockNumber', params: [] },
+    { method: 'eth_gasPrice', params: [] },
+    { to: net.factory, sel: SEL.cpuCount, out: ['uint'] },
+    { to: net.binding, sel: SEL.monthlyFee, out: ['uint'] },
+    { method: 'eth_getStorageAt', params: [net.registry, IMPL_SLOT, 'latest'] },
+    { method: 'eth_getStorageAt', params: [net.binding, IMPL_SLOT, 'latest'] },
   ]);
 
-  const blockNumber = Number(BigInt(blockHex));
-  const gasPriceWei = BigInt(gasHex);
+  const blockNumber = batchRes[0]?.ok ? Number(BigInt(batchRes[0].value)) : 0;
+  const gasPriceWei = batchRes[1]?.ok ? BigInt(batchRes[1].value) : 0n;
   const gasPriceGwei = Number(gasPriceWei) / 1e9;
-  const cpuCount = batchRes[0]?.ok ? Number(batchRes[0].values[0]) : 0;
-  const monthlyFeeWei = batchRes[1]?.ok ? batchRes[1].values[0] : 0n;
+  const cpuCount = batchRes[2]?.ok ? Number(batchRes[2].values[0]) : 0;
+  const monthlyFeeWei = batchRes[3]?.ok ? batchRes[3].values[0] : 0n;
   const monthlyFeeEth = Number(monthlyFeeWei) / 1e18;
 
-  const regImpl = batchRes[2]?.ok ? '0x' + batchRes[2].value.slice(-40).toLowerCase() : null;
-  const bindImpl = batchRes[3]?.ok ? '0x' + batchRes[3].value.slice(-40).toLowerCase() : null;
+  const regImpl = batchRes[4]?.ok ? '0x' + batchRes[4].value.slice(-40).toLowerCase() : null;
+  const bindImpl = batchRes[5]?.ok ? '0x' + batchRes[5].value.slice(-40).toLowerCase() : null;
   const regPinned = regImpl && net.expectedImpl[net.registry]?.includes(regImpl);
   const bindPinned = bindImpl && net.expectedImpl[net.binding]?.includes(bindImpl);
 

@@ -7,8 +7,8 @@ import {
   CHUNK_MAX_BYTES,
   OPERATOR_TTL_MAX_SEC,
   TAPEAPI,
-} from './config.js?v=bd2';
-import { getRpcHealth } from './rpc.js?v=bd2';
+} from './config.js?v=bd3';
+import { getRpcHealth } from './rpc.js?v=bd3';
 import {
   fetchMarketTelemetry,
   fetchChainStatus,
@@ -29,20 +29,20 @@ import {
   buildSetFallbackCalldata,
   simulateTx,
   checkTapeSendReachability,
-} from './chain.js?v=bd2';
+} from './chain.js?v=bd3';
 import {
   buildZipBlob,
   triggerDownload,
   buildExpiryIcs,
   analyzeCodePurity,
   renderProofCardDataUrl,
-} from './tools.js?v=bd2';
+} from './tools.js?v=bd3';
 import {
   getWalletState,
   onWalletChange,
   connectWallet,
   sendWalletTx,
-} from './wallet.js?v=bd2';
+} from './wallet.js?v=bd3';
 
 const WATCH_STORAGE_KEY = 'keeper_tape_watchlist_v1';
 const THEME_STORAGE_KEY = 'keeper_tape_theme_v2';

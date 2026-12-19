@@ -1,7 +1,7 @@
 // Zero-dependency EIP-1193 Browser Wallet Bridge (MetaMask, OKX Wallet, Rabby, Coinbase)
 
-import { NETWORKS, networkByChainId } from './config.js?v=bd2';
-import { toChecksumAddress } from './crypto.js?v=bd2';
+import { NETWORKS, networkByChainId } from './config.js?v=bd3';
+import { toChecksumAddress } from './crypto.js?v=bd3';
 
 const walletState = {
   connected: false,

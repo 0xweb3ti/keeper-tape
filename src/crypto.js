@@ -203,6 +203,55 @@ export function decodeResult(types, hex) {
   return types.map((t, i) => readType(b, t, i * 32));
 }
 
+/**
+ * Encodes Multicall3.aggregate3((address target, bool allowFailure, bytes callData)[])
+ * Packs 100+ eth_call / getEthBalance reads into ONE single HTTP eth_call!
+ */
+export function encodeMulticall3(calls) {
+  const n = calls.length;
+  const tuples = calls.map((c) => {
+    const targetWord = encodeStatic('address', c.target);
+    const allowWord = padWord(1n); // allowFailure = true
+    const dataOffsetWord = padWord(96n); // 3 * 32 bytes
+    const rawBytes = hexToBytes(c.callData);
+    const lenWord = padWord(rawBytes.length);
+    const hexBody = bytesToHex(rawBytes).slice(2).padEnd(Math.ceil(rawBytes.length / 32) * 64, '0');
+    return targetWord + allowWord + dataOffsetWord + lenWord + hexBody;
+  });
+
+  let offsetBytes = n * 32;
+  let offsetsHead = '';
+  let tuplesTail = '';
+  for (const tup of tuples) {
+    offsetsHead += padWord(offsetBytes);
+    tuplesTail += tup;
+    offsetBytes += tup.length / 2;
+  }
+
+  return '0x82ad56cb' + padWord(32n) + padWord(n) + offsetsHead + tuplesTail;
+}
+
+/**
+ * Decodes Multicall3.aggregate3 return value: (bool success, bytes returnData)[]
+ */
+export function decodeMulticall3(hex) {
+  const b = hexToBytes(hex);
+  const arrOff = toSafeOffset(readU256(b, 0));
+  const len = toSafeOffset(readU256(b, arrOff));
+  if (len > MAX_ARRAY) throw new Error('Multicall3 array overflow');
+  const base = arrOff + 32;
+  const out = new Array(len);
+  for (let i = 0; i < len; i++) {
+    const tPos = base + toSafeOffset(readU256(b, base + i * 32));
+    const success = readU256(b, tPos) !== 0n;
+    const dPos = tPos + toSafeOffset(readU256(b, tPos + 32));
+    const dLen = toSafeOffset(readU256(b, dPos));
+    const slice = b.subarray(dPos + 32, dPos + 32 + dLen);
+    out[i] = { success, returnHex: bytesToHex(slice) };
+  }
+  return out;
+}
+
 // Verified Function Selectors (Read + Write, computed & verified against SPEC.md Appendix B)
 export const SEL = Object.freeze({
   // Factory & Opener & ERC-721 / ERC-6551
@@ -230,10 +279,12 @@ export const SEL = Object.freeze({
   monthlyFee: '0x8cfd3e40',
   containerPaidUntil: '0x9ebfd859',
   isContainerLive: '0xdcca979e',
-  // ERC-20, PancakeSwap v3 & Chainlink Aggregator
+  // ERC-20, PancakeSwap v3, Chainlink & Multicall3
   balanceOf: '0x70a08231',
   slot0: '0x3850c7bd',
   latestAnswer: '0x50d25bcd',
+  getEthBalance: '0x4d2301cc',
+  aggregate3: '0x82ad56cb',
   // DomainBinding (Write — computed cleanly via keccak256)
   bind: selectorOf('bind(string,address,uint256)'),
   syncContainer: selectorOf('syncContainer(string,address)'),
@@ -256,7 +307,9 @@ if (
   SEL.setOperator !== '0xc88cb026' ||
   selectorOf('operatorOf(address)') !== SEL.operatorOf ||
   selectorOf('operatorUntil(address)') !== SEL.operatorUntil ||
-  selectorOf('operatorSetBy(address)') !== SEL.operatorSetBy
+  selectorOf('operatorSetBy(address)') !== SEL.operatorSetBy ||
+  selectorOf('getEthBalance(address)') !== SEL.getEthBalance ||
+  selectorOf('aggregate3((address,bool,bytes)[])') !== SEL.aggregate3
 ) {
   throw new Error('Keccak-256 selector self-check failed');
 }
