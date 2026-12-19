@@ -39,8 +39,8 @@ $CleanHtml = [regex]::Replace($Html, '(?ms)\s*<!-- SOCIAL_OG_START -->[\s\S]*?<!
 $CleanHtml = $CleanHtml.Replace('<a href="https://x.com/0xweb3_ti" target="_blank" rel="noopener noreferrer" class="footer-xlink mono">x.com/0xweb3_ti</a>', '<span class="footer-xlink mono">x.com/0xweb3_ti</span>')
 
 # Inline CSS and JS into HTML (literal Replace avoids regex $-substitution issues)
-$Bundled = $CleanHtml.Replace('<link rel="stylesheet" href="./styles.css" />', ("<style>`n" + $Css + "`n</style>"))
-$Bundled = $Bundled.Replace('<script type="module" src="./src/app.js"></script>', ("<script>`n" + $CombinedJs + "`n</script>"))
+$Bundled = $CleanHtml.Replace('<link rel="stylesheet" href="./styles.css?v=bd2" />', ("<style>`n" + $Css + "`n</style>"))
+$Bundled = $Bundled.Replace('<script type="module" src="./src/app.js?v=bd2"></script>', ("<script>`n" + $CombinedJs + "`n</script>"))
 
 $OutPath = Join-Path $DistDir "index.html"
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
