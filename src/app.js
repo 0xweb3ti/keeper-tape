@@ -7,11 +7,12 @@ import {
   CHUNK_MAX_BYTES,
   OPERATOR_TTL_MAX_SEC,
   TAPEAPI,
-} from './config.js';
-import { getRpcHealth } from './rpc.js';
+} from './config.js?v=bd2';
+import { getRpcHealth } from './rpc.js?v=bd2';
 import {
   fetchMarketTelemetry,
-  fetchAllChainStatuses,
+  fetchChainStatus,
+  buildInitialSeedSkeletons,
   scanSeedContainers,
   deepScanRecentCpus,
   scanHolderContainers,
@@ -28,23 +29,24 @@ import {
   buildSetFallbackCalldata,
   simulateTx,
   checkTapeSendReachability,
-} from './chain.js';
+} from './chain.js?v=bd2';
 import {
   buildZipBlob,
   triggerDownload,
   buildExpiryIcs,
   analyzeCodePurity,
   renderProofCardDataUrl,
-} from './tools.js';
+} from './tools.js?v=bd2';
 import {
   getWalletState,
   onWalletChange,
   connectWallet,
   sendWalletTx,
-} from './wallet.js';
+} from './wallet.js?v=bd2';
 
 const WATCH_STORAGE_KEY = 'keeper_tape_watchlist_v1';
 const THEME_STORAGE_KEY = 'keeper_tape_theme_v2';
+const SESSION_CACHE_KEY = 'keeper_tape_fast_snap_v2';
 
 const state = {
   tab: 'radar',
@@ -555,6 +557,7 @@ async function openVerifiedFileModal(chainKey, container, fileEntry) {
 // ---------------- Render View 1: Runway Radar ----------------
 
 function statusPillHtml(c) {
+  if (c.status === 'syncing') return `<span class="pill">SYNCING…</span>`;
   if (c.needsLegacySync) return `<span class="pill pill-watch" title="Pre-upgrade payment found; anyone can call syncContainer()">⚠ SYNC NEEDED</span>`;
   if (c.status === 'critical') return `<span class="pill pill-critical">CRITICAL</span>`;
   if (c.status === 'watch') return `<span class="pill pill-watch">EXPIRING SOON</span>`;
@@ -821,8 +824,8 @@ function renderRadarView() {
                     <div class="runway-bar"><div class="runway-fill ${barClass}" style="width:${runwayBarPct(c.runwayDays)}%"></div></div>
                   </td>
                   <td>
-                    <div class="mono" style="font-weight:650;">${c.pathCount} file${c.pathCount === 1 ? '' : 's'}</div>
-                    <div class="muted mono" style="font-size:11.5px;">${formatBytes(c.totalBytes)} · ${c.totalChunks} ch</div>
+                    <div class="mono" style="font-weight:650;">${c.status === 'syncing' ? '…' : `${c.pathCount} file${c.pathCount === 1 ? '' : 's'}`}</div>
+                    <div class="muted mono" style="font-size:11.5px;">${c.totalBytes > 0 ? `${formatBytes(c.totalBytes)} · ${c.totalChunks} ch` : (c.pathCount > 0 ? 'verified on-chain' : '0 B')}</div>
                   </td>
                   <td>
                     <div class="mono" style="font-weight:650;">${formatNative(c.nativeBalanceEth, c.currency)}</div>
@@ -2088,39 +2091,118 @@ function bindCanvasEvents() {
   });
 }
 
-// ---------------- Boot & Background Live Sync ----------------
+// Coalesce rapid streaming RPC updates into a single 60fps animation frame
+let rafPending = false;
+function scheduleRender() {
+  if (rafPending) return;
+  rafPending = true;
+  requestAnimationFrame(() => {
+    rafPending = false;
+    // Do not interrupt user typing inside an active input field on the canvas
+    const active = document.activeElement;
+    if (active && document.getElementById('mainCanvas')?.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+      return;
+    }
+    renderCurrentTab();
+  });
+}
+
+function saveFastSessionCache() {
+  try {
+    const serializable = JSON.stringify(
+      { ts: Date.now(), market: state.market, containers: state.containers },
+      (_, v) => (typeof v === 'bigint' ? v.toString() : v),
+    );
+    sessionStorage.setItem(SESSION_CACHE_KEY, serializable);
+  } catch {}
+}
+
+function restoreFastSessionCache() {
+  try {
+    const raw = sessionStorage.getItem(SESSION_CACHE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (!parsed || Date.now() - parsed.ts > 120_000) return false;
+    if (parsed.market) state.market = { ...state.market, ...parsed.market };
+    if (Array.isArray(parsed.containers) && parsed.containers.length) {
+      state.containers = parsed.containers.map((c) => ({
+        ...c,
+        monthlyFeeWei: BigInt(c.monthlyFeeWei || 0),
+      }));
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+// ---------------- Boot & Non-Blocking Parallel Live Sync ----------------
 
 async function refreshAllLiveTelemetry() {
   const btn = document.getElementById('globalRefreshBtn');
   btn?.classList.add('spinning');
-  try {
-    const [market, chains] = await Promise.all([
-      fetchMarketTelemetry(),
-      fetchAllChainStatuses(),
-    ]);
-    state.market = market;
-    state.chains = chains;
-    updateHeaderTelemetry();
-    updateSidebarRpc();
-    renderCurrentTab();
+  state.loadingRadar = true;
+  state.radarProgress = { done: 0, total: 17 };
+  scheduleRender();
 
-    state.loadingRadar = true;
-    renderCurrentTab();
-    const scanned = await scanSeedContainers((done, total, partial) => {
+  // 1. Stream each chain status card independently (0 blocking between chains!)
+  const chainJobs = NETWORK_LIST.map((net) =>
+    fetchChainStatus(net.key)
+      .then((val) => {
+        state.chains[net.key] = { ok: true, ...val };
+        updateSidebarRpc();
+        scheduleRender();
+      })
+      .catch((err) => {
+        state.chains[net.key] = {
+          ok: false,
+          chain: net.key,
+          name: net.name,
+          short: net.short,
+          currency: net.currency,
+          chainId: net.chainId,
+          error: err?.message || 'RPC unavailable',
+        };
+        updateSidebarRpc();
+        scheduleRender();
+      }),
+  );
+
+  // 2. Stream market oracles independently (never blocks chain cards or container table!)
+  const marketJob = fetchMarketTelemetry((partialMarket) => {
+    state.market = partialMarket;
+    updateHeaderTelemetry();
+    if (state.tab === 'perpetual' || state.tab === 'mirror') scheduleRender();
+  }).then((finalMarket) => {
+    state.market = finalMarket;
+    updateHeaderTelemetry();
+    scheduleRender();
+  });
+
+  // 3. Fire 1-roundtrip container batch scanner AT THE EXACT SAME TIME (t = 0ms!)
+  const radarJob = scanSeedContainers(
+    (done, total, partial) => {
       state.radarProgress = { done, total };
       mergeContainers(partial);
       updateSidebarRpc();
-      if (state.tab === 'radar') renderCurrentTab();
-    });
+      scheduleRender();
+    },
+    (enriched) => {
+      mergeContainers(enriched);
+      saveFastSessionCache();
+      scheduleRender();
+    },
+  ).then((scanned) => {
     mergeContainers(scanned);
-  } catch (err) {
-    toast(`Sync warning: ${err.message}`, 'warn');
-  } finally {
     state.loadingRadar = false;
-    btn?.classList.remove('spinning');
-    updateSidebarRpc();
-    renderCurrentTab();
-  }
+    saveFastSessionCache();
+    scheduleRender();
+  });
+
+  await Promise.allSettled([...chainJobs, marketJob, radarJob]);
+  state.loadingRadar = false;
+  btn?.classList.remove('spinning');
+  updateSidebarRpc();
+  scheduleRender();
 }
 
 function initStaticChrome() {
@@ -2220,6 +2302,12 @@ function initStaticChrome() {
 
 async function boot() {
   state.watchlist = loadWatchlist();
+  // Instant 0ms initial rows (restored from warm session cache or deterministic seed skeletons)
+  if (!restoreFastSessionCache()) {
+    state.containers = buildInitialSeedSkeletons();
+  } else {
+    updateHeaderTelemetry();
+  }
   updateNavBadges();
   initStaticChrome();
   updateWalletUi();
@@ -2236,8 +2324,8 @@ async function boot() {
     renderCurrentTab();
   }
 
-  // Kick off live 3-chain RPC + TapeAPI hydration
-  await refreshAllLiveTelemetry();
+  // Kick off non-blocking 1-roundtrip parallel sync across all 3 chains
+  refreshAllLiveTelemetry();
 }
 
 boot();

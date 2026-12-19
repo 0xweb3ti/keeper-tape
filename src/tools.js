@@ -4,7 +4,7 @@
 // 3. RFC 5545 .ics Expiry Calendar Reminder Generator (30d & 7d alarms)
 // 4. Zero-Web2 Purity Scanner (detects external CDN / font / script leaks)
 
-import { NETWORKS } from './config.js';
+import { NETWORKS } from './config.js?v=bd2';
 
 // ---------------- 1. Pure JS ZIP Writer (Store method, zero dependencies) ----------------
 

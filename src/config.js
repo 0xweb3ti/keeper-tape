@@ -69,8 +69,9 @@ export const NETWORKS = Object.freeze({
       ]),
     }),
     rpcs: Object.freeze([
+      { url: 'https://bsc-rpc.publicnode.com', maxBatch: 16, label: 'PublicNode (Cloudflare)' },
       { url: 'https://bsc-dataseed.bnbchain.org', maxBatch: 16, label: 'NodeReal (BSC)' },
-      { url: 'https://bsc-rpc.publicnode.com', maxBatch: 16, label: 'PublicNode' },
+      { url: 'https://1rpc.io/bnb', maxBatch: 12, label: '1RPC BNB' },
       { url: 'https://bsc.drpc.org', maxBatch: 3, label: 'dRPC' },
     ]),
   }),
@@ -108,9 +109,9 @@ export const NETWORKS = Object.freeze({
     ...L2_CONTRACTS,
     rpcs: Object.freeze([
       { url: 'https://mainnet.base.org', maxBatch: 10, label: 'Coinbase Base' },
-      { url: 'https://base.drpc.org', maxBatch: 3, label: 'dRPC' },
+      { url: 'https://1rpc.io/base', maxBatch: 10, label: '1RPC Base' },
       { url: 'https://8453.rpc.thirdweb.com', maxBatch: 10, label: 'Thirdweb' },
-      { url: 'https://base.gateway.tenderly.co', maxBatch: 10, label: 'Tenderly' },
+      { url: 'https://base.drpc.org', maxBatch: 3, label: 'dRPC' },
     ]),
   }),
 });
@@ -131,25 +132,26 @@ export function networkByArea(area) {
 }
 
 // Real verified mainnet TapeOut containers across BNB, X Layer & Base
+// Includes immutable deterministic CREATE2 circuits & ERC-6551 container addresses for 1-roundtrip batch boot
 export const SEED_CONTAINERS = Object.freeze([
   // BNB Smart Chain (Home Network — no area code)
-  { chain: 'bnb', cpu: 0, tokenId: 4246, label: 'Tapekit Browser Kernel', category: 'Core Infra' },
-  { chain: 'bnb', cpu: 1013, tokenId: 11, label: 'TapeAPI Public Node (TAP-11)', category: 'TAP-11 API' },
-  { chain: 'bnb', cpu: 1013, tokenId: 12, label: 'TapeRelay Public Node (TAP-10)', category: 'TAP-10 Relay' },
-  { chain: 'bnb', cpu: 1504, tokenId: 1, label: 'Gate Royale', category: 'DeWEB App' },
-  { chain: 'bnb', cpu: 1502, tokenId: 1, label: 'TapeAuth (Verified Humans)', category: 'Identity' },
-  { chain: 'bnb', cpu: 1500, tokenId: 1, label: 'On-Chain Ledger (记账本)', category: 'DeWEB App' },
-  { chain: 'bnb', cpu: 1498, tokenId: 1, label: 'ProofDrop Draw #0001', category: 'Protocol' },
-  { chain: 'bnb', cpu: 1494, tokenId: 1, label: 'Tape Farm Island', category: 'Game' },
+  { chain: 'bnb', cpu: 0, tokenId: 4246, circuits: '0x50a994e71615474b55559ff4f500928fbc339dd9', container: '0x86ddaef00401e3f10418398d67d7189fc458ea95', label: 'Tapekit Browser Kernel', category: 'Core Infra' },
+  { chain: 'bnb', cpu: 1013, tokenId: 11, circuits: '0xe02c26c7432a7121168aa9b610de24ecf9a1a414', container: '0x1b2a657bcba9d3229f57ac2f4fcbee2aa756aae8', label: 'TapeAPI Public Node (TAP-11)', category: 'TAP-11 API' },
+  { chain: 'bnb', cpu: 1013, tokenId: 12, circuits: '0xe02c26c7432a7121168aa9b610de24ecf9a1a414', container: '0x9cd838625251576c199b2def7a17e50266843185', label: 'TapeRelay Public Node (TAP-10)', category: 'TAP-10 Relay' },
+  { chain: 'bnb', cpu: 1504, tokenId: 1, circuits: '0x3d2969cdc1637bb5bf681fd66d894105ae10ca22', container: '0xa5e63b2a05791647051475fd8dd6f8ddf2b0f87c', label: 'Gate Royale', category: 'DeWEB App' },
+  { chain: 'bnb', cpu: 1502, tokenId: 1, circuits: '0xc9fcf7229c92e877920586d0d9b72ebbb289a64b', container: '0x4f7879730995eb77d29ed278ddf6a400ab26edf9', label: 'TapeAuth (Verified Humans)', category: 'Identity' },
+  { chain: 'bnb', cpu: 1500, tokenId: 1, circuits: '0xf0476c2c5d3041e0986c0a85321f1c9cd7b4a59f', container: '0x569e1e436e199160dec5e0dee4a1b9869e4581eb', label: 'On-Chain Ledger (记账本)', category: 'DeWEB App' },
+  { chain: 'bnb', cpu: 1498, tokenId: 1, circuits: '0xbf611deb879894f4d076c57e314514266bbab678', container: '0x3354beda96458b6dbf0117c9f558cc29d476f9ba', label: 'ProofDrop Draw #0001', category: 'Protocol' },
+  { chain: 'bnb', cpu: 1494, tokenId: 1, circuits: '0x86f13c45eaf6db92f4aa83241afc5aedbfd71d61', container: '0x129524f6625e7545a320571e0628c765b8251f74', label: 'Tape Farm Island', category: 'Game' },
   // X Layer (SPEC.md §2 Area Code 2 -> <tokenId>.2.<cpu>.tape)
-  { chain: 'xlayer', cpu: 502, tokenId: 1, label: 'TapeSmart NAS & Backup', category: 'Storage' },
-  { chain: 'xlayer', cpu: 501, tokenId: 1, label: 'Krisis Scam Detector', category: 'Security AI' },
-  { chain: 'xlayer', cpu: 494, tokenId: 1, label: 'Afterlight L2 Recovery', category: 'Infra' },
-  { chain: 'xlayer', cpu: 491, tokenId: 1, label: 'DECAP On-Chain App', category: 'DeWEB App' },
-  { chain: 'xlayer', cpu: 489, tokenId: 1, label: 'LawChip (律芯)', category: 'DeWEB App' },
-  { chain: 'xlayer', cpu: 483, tokenId: 1, label: 'QECCAK Roadmap', category: 'DeWEB App' },
-  { chain: 'xlayer', cpu: 0, tokenId: 1, label: 'OnlyTestXLayer', category: 'Genesis' },
+  { chain: 'xlayer', cpu: 502, tokenId: 1, circuits: '0xf6706af34945a1e4f7eeed4a9675cc32bc5fbdb4', container: '0x6bb6a766a5908e7343baf72259dfabcd7317b3ab', label: 'TapeSmart NAS & Backup', category: 'Storage' },
+  { chain: 'xlayer', cpu: 501, tokenId: 1, circuits: '0xa0dfb9fcc31637cc4e6867d549b59b9236eb36fc', container: '0xfa21c72057c2ad70c13483320a96edb954487141', label: 'Krisis Scam Detector', category: 'Security AI' },
+  { chain: 'xlayer', cpu: 494, tokenId: 1, circuits: '0xeb8fd696db3659713fdfcd582d676ecfac688fc1', container: '0xc3a96cdac3dd79f8b7ac679a79fe5ba64e5d5a42', label: 'Afterlight L2 Recovery', category: 'Infra' },
+  { chain: 'xlayer', cpu: 491, tokenId: 1, circuits: '0x4fef0bf92732fb3b8ecd87b6beb786a8e9bd3155', container: '0x7b4911d808e2beb2d480e1ddf586b5bdf2f9cd91', label: 'DECAP On-Chain App', category: 'DeWEB App' },
+  { chain: 'xlayer', cpu: 489, tokenId: 1, circuits: '0xc29d42b1fc443491ab4f8c7006c8552ac767b2a8', container: '0xa3cded1bc0c225aace21842274ef0523d59e38da', label: 'LawChip (律芯)', category: 'DeWEB App' },
+  { chain: 'xlayer', cpu: 483, tokenId: 1, circuits: '0x6abe25e14ff2065aca6de6b6cb8c6b3fa877b3da', container: '0xafe9820fb6a64fe699bc18c6f668fe214c574d79', label: 'QECCAK Roadmap', category: 'DeWEB App' },
+  { chain: 'xlayer', cpu: 0, tokenId: 1, circuits: '0x839bdd6fa7a66416a609a735e11de5411b98574e', container: '0xe2e5ffd861c8a0b50ce21a7bcbdd6bb5aac250ab', label: 'OnlyTestXLayer', category: 'Genesis' },
   // Base (SPEC.md §2 Area Code 3 -> <tokenId>.3.<cpu>.tape — real minted circuits on Base factory)
-  { chain: 'base', cpu: 1, tokenId: 1, label: 'Base Circuit #1@3.1 (Deployer 0x571d…)', category: 'Minted Circuit' },
-  { chain: 'base', cpu: 0, tokenId: 1, label: 'Base Circuit #1@3.0', category: 'Minted Circuit' },
+  { chain: 'base', cpu: 1, tokenId: 1, circuits: '0x0565ea48ca41ae559d8d491dbb0a9ec945db551b', container: '0x4591b393399452ea24ecb10424cdba194f1c4e64', label: 'Base Circuit #1@3.1 (Deployer 0x571d…)', category: 'Minted Circuit' },
+  { chain: 'base', cpu: 0, tokenId: 1, circuits: '0x839bdd6fa7a66416a609a735e11de5411b98574e', container: '0x5c1f84a79ae2bf03adb7d7761299b9979e08fd57', label: 'Base Circuit #1@3.0', category: 'Minted Circuit' },
 ]);

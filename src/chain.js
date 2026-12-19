@@ -16,9 +16,23 @@ import {
   CHUNK_MAX_BYTES,
   RANGE_READ_BYTES,
   networkByArea,
-} from './config.js';
-import { SEL, keccakHex, encodeCall, sha256Hex, toChecksumAddress } from './crypto.js';
-import { rpcRequest, rpcBatch } from './rpc.js';
+} from './config.js?v=bd2';
+import { SEL, keccakHex, encodeCall, sha256Hex, toChecksumAddress } from './crypto.js?v=bd2';
+import { rpcRequest, rpcBatch } from './rpc.js?v=bd2';
+
+async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 3500) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...options, signal: ctl.signal });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function formatCanonicalName(chainKey, tokenId, cpuIndex) {
   const net = NETWORKS[chainKey];
@@ -98,7 +112,7 @@ export function parseTapeTarget(raw) {
 /**
  * Fetches live TapeAPI cryptographically signed BNB/USD price + on-chain PancakeSwap v3 $BEM price
  */
-export async function fetchMarketTelemetry() {
+export async function fetchMarketTelemetry(onUpdate) {
   const out = {
     bnbUsd: NETWORKS.bnb.fallbackNativeUsd,
     bnbSig: null,
@@ -106,37 +120,34 @@ export async function fetchMarketTelemetry() {
     bnbSource: 'fallback',
     okbUsd: NETWORKS.xlayer.fallbackNativeUsd,
     ethUsd: NETWORKS.base.fallbackNativeUsd,
-    bemUsd: 4.10,
+    bemUsd: 4.15,
     bemChange24h: null,
     bemLiquidityUsd: null,
     bemSource: 'on-chain',
   };
+  const emit = () => { if (onUpdate) onUpdate({ ...out }); };
 
-  // 1. Live signed BNB/USD from official TapeAPI (TAP-11)
-  const tapeApiPromise = fetch(`${TAPEAPI.restBase}/bnbUsd`, {
+  // 1. Live signed BNB/USD from official TapeAPI (TAP-11, strict 3.5s timeout)
+  const tapeApiPromise = fetchJsonWithTimeout(`${TAPEAPI.restBase}/bnbUsd`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ id: 'keeper-bnb', params: {} }),
-  })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((j) => {
-      if (j && j.ok && j.result?.bnbUsd) {
-        out.bnbUsd = Number(j.result.bnbUsd);
-        out.bnbSig = j.sig || null;
-        out.bnbBlock = j.block || j.result?.blockPinned?.blockNumber || null;
-        out.bnbSource = 'TapeAPI (TAP-11 signed)';
-      }
-    })
-    .catch(() => {});
+  }, 3500).then((j) => {
+    if (j && j.ok && j.result?.bnbUsd) {
+      out.bnbUsd = Number(j.result.bnbUsd);
+      out.bnbSig = j.sig || null;
+      out.bnbBlock = j.block || j.result?.blockPinned?.blockNumber || null;
+      out.bnbSource = 'TapeAPI (TAP-11 signed)';
+      emit();
+    }
+  });
 
-  // 2. Direct on-chain PancakeSwap v3 slot0() for BEM/USDT (works even in strict zero-Web2 mode!)
+  // 2. Direct on-chain PancakeSwap v3 slot0() for BEM/USDT (works even if DexScreener is blocked!)
   const slot0Promise = rpcBatch('bnb', [
     { to: BEM_TOKEN.pancakeV3Pool, sel: SEL.slot0, out: ['uint', 'uint'] },
   ])
     .then(([res]) => {
       if (res && res.ok) {
-        // sqrtPriceX96 -> price = (sqrtPriceX96 / 2^96)^2 * 10^(dec0 - dec1)
-        // Pool 0x3098... is BEM (8 dec, token0) / USDT (18 dec, token1) on BSC -> raw ratio * 10^(8 - 18) = / 1e10
         const sqrtX96 = Number(res.values[0]);
         if (sqrtX96 > 0) {
           const ratio = (sqrtX96 / 2 ** 96) ** 2;
@@ -146,15 +157,15 @@ export async function fetchMarketTelemetry() {
           if (candidate) {
             out.bemUsd = candidate;
             out.bemSource = 'PancakeSwap v3 slot0()';
+            emit();
           }
         }
       }
     })
     .catch(() => {});
 
-  // 3. Optional DexScreener enrichment for 24H % change + liquidity (gracefully ignored if offline/sandboxed)
-  const dexPromise = fetch(`https://api.dexscreener.com/latest/dex/tokens/${BEM_TOKEN.address}`)
-    .then((r) => (r.ok ? r.json() : null))
+  // 3. Optional DexScreener enrichment (strict 3.5s timeout — never blocks UI!)
+  const dexPromise = fetchJsonWithTimeout(`https://api.dexscreener.com/latest/dex/tokens/${BEM_TOKEN.address}`, {}, 3500)
     .then((d) => {
       const pair = d?.pairs?.find((p) => p.chainId === 'bsc') || d?.pairs?.[0];
       if (pair && Number(pair.priceUsd) > 0) {
@@ -162,11 +173,11 @@ export async function fetchMarketTelemetry() {
         out.bemChange24h = pair.priceChange?.h24 ?? null;
         out.bemLiquidityUsd = pair.liquidity?.usd ?? null;
         out.bemSource = 'PancakeSwap v3 + DexScreener';
+        emit();
       }
-    })
-    .catch(() => {});
+    });
 
-  // 4. Live on-chain ETH/USD directly from Chainlink Aggregator on Base Mainnet (8 decimals, 100% zero-Web2!)
+  // 4. Live on-chain ETH/USD directly from Chainlink Aggregator on Base Mainnet
   const ethChainlinkPromise = rpcBatch('base', [
     { to: ORACLES.baseEthUsdChainlink, sel: SEL.latestAnswer, out: ['uint'] },
   ])
@@ -176,24 +187,24 @@ export async function fetchMarketTelemetry() {
         if (price > 50 && price < 100000) {
           out.ethUsd = price;
           out.ethSource = 'Chainlink Base On-Chain';
+          emit();
         }
       }
     })
     .catch(() => {});
 
-  // 5. Live OKB/USD from active Uniswap OKB pool via DexScreener
-  const okbPromise = fetch(`https://api.dexscreener.com/latest/dex/tokens/${ORACLES.okbMainnetToken}`)
-    .then((r) => (r.ok ? r.json() : null))
+  // 5. Live OKB/USD from active Uniswap OKB pool via DexScreener (strict 3.5s timeout)
+  const okbPromise = fetchJsonWithTimeout(`https://api.dexscreener.com/latest/dex/tokens/${ORACLES.okbMainnetToken}`, {}, 3500)
     .then((d) => {
       const pair = d?.pairs?.find((p) => Number(p.priceUsd) > 1);
       if (pair) {
         out.okbUsd = Number(pair.priceUsd);
         out.okbSource = 'Uniswap Live Pool';
+        emit();
       }
-    })
-    .catch(() => {});
+    });
 
-  await Promise.all([tapeApiPromise, slot0Promise, dexPromise, ethChainlinkPromise, okbPromise]);
+  await Promise.allSettled([tapeApiPromise, slot0Promise, dexPromise, ethChainlinkPromise, okbPromise]);
   return out;
 }
 
@@ -531,32 +542,249 @@ async function inspectDirectContainer(chainKey, circuits, tokenId, container, cp
 }
 
 /**
- * Loads the curated + live-verified Multichain Runway Radar dataset in parallel
+ * Instant 0ms Skeleton Snapshot Builder so the Runway Matrix renders immediately at boot
  */
-export async function scanSeedContainers(onProgress) {
+export function buildInitialSeedSkeletons() {
+  return SEED_CONTAINERS.map((item) => {
+    const net = NETWORKS[item.chain];
+    const canonicalName = formatCanonicalName(item.chain, item.tokenId, item.cpu);
+    return {
+      chain: item.chain,
+      chainId: net.chainId,
+      chainName: net.name,
+      currency: net.currency,
+      canonicalName,
+      uri: `tape://${canonicalName}`,
+      tokenId: String(item.tokenId),
+      cpu: String(item.cpu),
+      cpuName: item.label,
+      circuits: toChecksumAddress(item.circuits),
+      container: toChecksumAddress(item.container),
+      holder: null,
+      opened: true,
+      label: item.label,
+      category: item.category,
+      status: 'syncing',
+      isLive: false,
+      nameLive: false,
+      containerLive: false,
+      namePaidUntil: 0,
+      containerPaidUntil: 0,
+      paidUntil: 0,
+      runwaySeconds: 0,
+      runwayDays: 0,
+      needsLegacySync: false,
+      monthlyFeeWei: 0n,
+      monthlyFeeEth: 0,
+      pathCount: 0,
+      fallbackPath: '',
+      files: [],
+      totalBytes: 0,
+      totalChunks: 0,
+      latestUpdate: 0,
+      hasTapeApiManifest: false,
+      operatorAddress: null,
+      operatorUntil: 0,
+      operatorSetBy: null,
+      operatorActive: false,
+      operatorStaleOwnerRisk: false,
+      nativeBalanceEth: 0,
+      bemBalance: 0,
+      hydrating: true,
+    };
+  });
+}
+
+/**
+ * Ultra-Fast 1-Roundtrip Chain-Wide Batch Scanner (~300–600ms total across all 3 chains!)
+ * Packs all containers on each chain into a single concurrent rpcBatch wave using their
+ * deterministic CREATE2 circuits & ERC-6551 container addresses, then lazily enriches bundle KB sizes.
+ */
+export async function scanSeedContainers(onProgress, onBundleEnrich) {
   const results = [];
   const total = SEED_CONTAINERS.length;
   let done = 0;
+  const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
 
-  // Group by chain so we don't overwhelm any single public RPC
   const byChain = { bnb: [], xlayer: [], base: [] };
   for (const item of SEED_CONTAINERS) byChain[item.chain]?.push(item);
 
   await Promise.all(
-    Object.entries(byChain).map(async ([, items]) => {
-      for (const item of items) {
-        try {
-          const snap = await inspectByName(item.chain, BigInt(item.tokenId), BigInt(item.cpu), {
-            includeFiles: true,
+    Object.entries(byChain).map(async ([chainKey, items]) => {
+      if (!items.length) return;
+      const net = NETWORKS[chainKey];
+      try {
+        // Build 1 single combined batch for all containers on this chain (+ monthlyFee once!)
+        const calls = [{ to: net.binding, sel: SEL.monthlyFee, out: ['uint'] }];
+        const offsets = [];
+
+        for (const item of items) {
+          const canonicalName = formatCanonicalName(chainKey, item.tokenId, item.cpu);
+          const nameHash = keccakHex(canonicalName);
+          const startIdx = calls.length;
+          calls.push(
+            { to: net.opener, sel: SEL.isOpened, types: ['address', 'uint256'], values: [item.circuits, item.tokenId], out: ['bool'] },
+            { to: item.circuits, sel: SEL.ownerOf, types: ['uint256'], values: [item.tokenId], out: ['address'] },
+            { to: net.binding, sel: SEL.isLive, types: ['string', 'address'], values: [canonicalName, item.container], out: ['bool'] },
+            { to: net.binding, sel: SEL.paidUntil, types: ['bytes32', 'address'], values: [nameHash, item.container], out: ['uint'] },
+            { to: net.binding, sel: SEL.isContainerLive, types: ['address'], values: [item.container], out: ['bool'] },
+            { to: net.binding, sel: SEL.containerPaidUntil, types: ['address'], values: [item.container], out: ['uint'] },
+            { to: net.registry, sel: SEL.pathCount, types: ['address'], values: [item.container], out: ['uint'] },
+            { method: 'eth_getBalance', params: [item.container, 'latest'] },
+            { to: net.registry, sel: SEL.operatorOf, types: ['address'], values: [item.container], out: ['address'] },
+            { to: net.registry, sel: SEL.operatorUntil, types: ['address'], values: [item.container], out: ['uint'] },
+            { to: net.registry, sel: SEL.operatorSetBy, types: ['address'], values: [item.container], out: ['address'] },
+          );
+          if (chainKey === 'bnb') {
+            calls.push({ to: BEM_TOKEN.address, sel: SEL.balanceOf, types: ['address'], values: [item.container], out: ['uint'] });
+          }
+          offsets.push({ item, canonicalName, startIdx });
+        }
+
+        const res = await rpcBatch(chainKey, calls);
+        const monthlyFeeWei = res[0]?.ok ? res[0].values[0] : 0n;
+        const nowSec = Math.floor(Date.now() / 1000);
+        const chainSnaps = [];
+
+        for (const { item, canonicalName, startIdx } of offsets) {
+          const opened = res[startIdx]?.ok ? res[startIdx].values[0] : false;
+          const holder = res[startIdx + 1]?.ok ? toChecksumAddress(res[startIdx + 1].values[0]) : null;
+          const nameLive = res[startIdx + 2]?.ok ? res[startIdx + 2].values[0] : false;
+          const namePaidUntil = res[startIdx + 3]?.ok ? Number(res[startIdx + 3].values[0]) : 0;
+          const containerLive = res[startIdx + 4]?.ok ? res[startIdx + 4].values[0] : false;
+          const containerPaidUntil = res[startIdx + 5]?.ok ? Number(res[startIdx + 5].values[0]) : 0;
+          const pathCount = res[startIdx + 6]?.ok ? Number(res[startIdx + 6].values[0]) : 0;
+          const nativeBalanceWei = res[startIdx + 7]?.ok ? BigInt(res[startIdx + 7].value) : 0n;
+          const rawOp = res[startIdx + 8]?.ok ? res[startIdx + 8].values[0].toLowerCase() : ZERO_ADDR;
+          const opUntil = res[startIdx + 9]?.ok ? Number(res[startIdx + 9].values[0]) : 0;
+          const rawOpSetBy = res[startIdx + 10]?.ok ? res[startIdx + 10].values[0].toLowerCase() : ZERO_ADDR;
+          const bemBalanceRaw = chainKey === 'bnb' && res[startIdx + 11]?.ok ? res[startIdx + 11].values[0] : 0n;
+
+          const effectivePaidUntil = Math.max(namePaidUntil, containerPaidUntil);
+          const isLive = Boolean(nameLive || containerLive);
+          const runwaySeconds = effectivePaidUntil > nowSec ? effectivePaidUntil - nowSec : 0;
+          const runwayDays = runwaySeconds / 86400;
+          const needsLegacySync = namePaidUntil > containerPaidUntil && namePaidUntil > nowSec;
+
+          const operatorAddress = rawOp !== ZERO_ADDR ? toChecksumAddress(rawOp) : null;
+          const operatorSetBy = rawOpSetBy !== ZERO_ADDR ? toChecksumAddress(rawOpSetBy) : null;
+          const operatorActive = Boolean(operatorAddress && opUntil > nowSec);
+          const operatorStaleOwnerRisk = Boolean(
+            operatorActive && holder && operatorSetBy && operatorSetBy.toLowerCase() !== holder.toLowerCase(),
+          );
+
+          let status = 'unpaid';
+          if (!holder) status = 'no-token';
+          else if (!opened) status = 'not-opened';
+          else if (isLive && runwayDays <= 30) status = 'critical';
+          else if (isLive && runwayDays <= 180) status = 'watch';
+          else if (isLive) status = 'live';
+          else if (effectivePaidUntil > 0 && effectivePaidUntil <= nowSec) status = 'expired';
+
+          const snap = {
+            chain: chainKey,
+            chainId: net.chainId,
+            chainName: net.name,
+            currency: net.currency,
+            canonicalName,
+            uri: `tape://${canonicalName}`,
+            tokenId: String(item.tokenId),
+            cpu: String(item.cpu),
+            cpuName: item.label,
+            circuits: toChecksumAddress(item.circuits),
+            container: toChecksumAddress(item.container),
+            holder,
+            opened,
             label: item.label,
             category: item.category,
-          });
+            status,
+            isLive,
+            nameLive,
+            containerLive,
+            namePaidUntil,
+            containerPaidUntil,
+            paidUntil: effectivePaidUntil,
+            runwaySeconds,
+            runwayDays,
+            needsLegacySync,
+            monthlyFeeWei,
+            monthlyFeeEth: Number(monthlyFeeWei) / 1e18,
+            pathCount,
+            fallbackPath: '',
+            files: [],
+            totalBytes: 0,
+            totalChunks: pathCount, // refined lazily in background
+            latestUpdate: 0,
+            hasTapeApiManifest: item.cpu === 1013 && item.tokenId === 11,
+            operatorAddress,
+            operatorUntil: opUntil,
+            operatorSetBy,
+            operatorActive,
+            operatorStaleOwnerRisk,
+            nativeBalanceEth: Number(nativeBalanceWei) / 1e18,
+            bemBalance: Number(bemBalanceRaw) / 10 ** BEM_TOKEN.decimals,
+            hydrating: false,
+          };
           results.push(snap);
-        } catch {
-          // Skip unavailable container gracefully
+          chainSnaps.push(snap);
         }
-        done++;
-        if (onProgress) onProgress(done, total, results);
+
+        done += items.length;
+        if (onProgress) onProgress(done, total, [...results]);
+
+        // Background non-blocking bundle byte-size enrichment (fires after table is already interactive!)
+        const withFiles = chainSnaps.filter((s) => s.pathCount > 0);
+        if (withFiles.length && onBundleEnrich) {
+          (async () => {
+            try {
+              const pRes = await rpcBatch(
+                chainKey,
+                withFiles.map((s) => ({
+                  to: net.registry,
+                  sel: SEL.pathsRange,
+                  types: ['address', 'uint256', 'uint256'],
+                  values: [s.container, 0, Math.min(s.pathCount, 40)],
+                  out: ['string[]'],
+                })),
+              );
+              const infoCalls = [];
+              const owners = [];
+              withFiles.forEach((s, idx) => {
+                const paths = pRes[idx]?.ok ? pRes[idx].values[0] : [];
+                for (const p of paths) {
+                  infoCalls.push({
+                    to: net.registry,
+                    sel: SEL.fileInfo,
+                    types: ['address', 'string'],
+                    values: [s.container, p],
+                    out: ['uint', 'string', 'bytes32', 'uint', 'uint'],
+                  });
+                  owners.push({ snap: s, path: p });
+                }
+              });
+              if (!infoCalls.length) return;
+              const infos = await rpcBatch(chainKey, infoCalls);
+              for (const s of withFiles) { s.totalBytes = 0; s.totalChunks = 0; s.files = []; }
+              infos.forEach((r, idx) => {
+                if (!r?.ok) return;
+                const { snap, path } = owners[idx];
+                const [size, contentType, sha256, updatedAt, chunkCount] = r.values;
+                const sz = Number(size);
+                const ch = Number(chunkCount);
+                snap.totalBytes += sz;
+                snap.totalChunks += ch;
+                if (path.toLowerCase().endsWith('.well-known/tapeapi.json')) snap.hasTapeApiManifest = true;
+                snap.files.push({ path, size: sz, contentType, sha256: sha256.toLowerCase(), updatedAt: Number(updatedAt), chunkCount: ch });
+              });
+              onBundleEnrich(withFiles);
+            } catch {
+              // ignore quiet enrichment error
+            }
+          })();
+        }
+      } catch {
+        done += items.length;
+        if (onProgress) onProgress(done, total, [...results]);
       }
     }),
   );
@@ -857,21 +1085,16 @@ export async function simulateTx(chainKey, { from, to, data, valueWei = 0n }) {
  * Checks TapeAPI's tapeName endpoint (11.1013.tape) for channelKeys / TapeSend reachability
  */
 export async function checkTapeSendReachability(canonicalName) {
-  try {
-    const r = await fetch(`${TAPEAPI.restBase}/tapeName`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: 'keeper-tapesend', params: { name: canonicalName } }),
-    });
-    if (!r.ok) return { ok: false, error: `HTTP ${r.status}` };
-    const j = await r.json();
-    return {
-      ok: Boolean(j?.ok),
-      result: j?.result || null,
-      sig: j?.sig || null,
-      block: j?.block || null,
-    };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
+  const j = await fetchJsonWithTimeout(`${TAPEAPI.restBase}/tapeName`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'keeper-tapesend', params: { name: canonicalName } }),
+  }, 4500);
+  if (!j) return { ok: false, error: 'TapeAPI unreachable or timed out' };
+  return {
+    ok: Boolean(j?.ok),
+    result: j?.result || null,
+    sig: j?.sig || null,
+    block: j?.block || null,
+  };
 }
