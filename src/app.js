@@ -14,6 +14,7 @@ import {
   fetchAllChainStatuses,
   scanSeedContainers,
   deepScanRecentCpus,
+  scanHolderContainers,
   inspectContainer,
   readVerifiedFile,
   diffContainerManifests,
@@ -67,7 +68,11 @@ const state = {
     urgency: 'all',
     sort: 'shortest',
     search: '',
+    holderOnly: '',
   },
+  holderDrawerOpen: false,
+  holderScanInput: '',
+  holderScanning: false,
   // Renew & Lock Desk state
   inspected: null,
   inspectLoading: false,
@@ -560,9 +565,11 @@ function statusPillHtml(c) {
 }
 
 function getFilteredContainers() {
-  const { chain, urgency, sort, search } = state.filters;
+  const { chain, urgency, sort, search, holderOnly } = state.filters;
   const q = search.trim().toLowerCase();
+  const hFilter = holderOnly.trim().toLowerCase();
   let list = state.containers.filter((c) => {
+    if (hFilter && (!c.holder || c.holder.toLowerCase() !== hFilter)) return false;
     if (chain !== 'all' && c.chain !== chain) return false;
     if (urgency === 'short' && !(c.isLive && c.runwayDays <= 365)) return false;
     if (urgency === 'long' && !(c.isLive && c.runwayDays > 365)) return false;
@@ -745,7 +752,10 @@ function renderRadarView() {
         </div>
 
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <input type="text" class="input" id="radarFilterSearch" style="width:190px;height:32px;font-size:12.5px;" placeholder="Filter name or 0x..." value="${esc(state.filters.search)}" />
+          <button type="button" class="btn btn-sm ${state.filters.holderOnly ? 'btn-gold' : ''}" id="toggleHolderFinderBtn">
+            ◆ ${state.filters.holderOnly ? `HOLDER: ${shortAddr(state.filters.holderOnly)} ✕` : 'MY WALLET VAULTS'}
+          </button>
+          <input type="text" class="input" id="radarFilterSearch" style="width:185px;height:32px;font-size:12.5px;" placeholder="Filter name or 0x..." value="${esc(state.filters.search)}" />
           <select class="select select-inline" id="radarSortSelect">
             <option value="shortest" ${state.filters.sort === 'shortest' ? 'selected' : ''}>Sort: Shortest Runway</option>
             <option value="files" ${state.filters.sort === 'files' ? 'selected' : ''}>Sort: Most Files</option>
@@ -754,6 +764,22 @@ function renderRadarView() {
           </select>
         </div>
       </div>
+
+      ${state.holderDrawerOpen ? `
+        <div class="audit-box" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:240px;">
+            <div class="micro-label" style="color:var(--champagne);">◆ 3-CHAIN WALLET CONTAINER AUTO-FINDER</div>
+            <div class="muted" style="font-size:12px;margin-top:2px;">Scans BNB, X Layer &amp; Base processors for Circuit NFTs &amp; <code>.tape</code> vaults held by your connected wallet or any <code>0x</code> address.</div>
+          </div>
+          <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+            <input type="text" class="input mono" id="holderScanAddrInput" style="width:280px;height:32px;font-size:12px;" placeholder="0x holder wallet address..." value="${esc(state.holderScanInput || getWalletState().address || '')}" />
+            <button type="button" class="btn btn-sm btn-primary" id="runHolderScanBtn" ${state.holderScanning ? 'disabled' : ''}>
+              ${state.holderScanning ? 'Scanning 3 Chains…' : 'Find Vaults'}
+            </button>
+            <button type="button" class="chip" id="demoHolderScanBtn" title="Scan TapeOut deployer 0x571d…aF15">Demo: 0x571d…aF15</button>
+          </div>
+        </div>
+      ` : ''}
 
       <div class="table-wrap">
         <table>
@@ -1745,6 +1771,52 @@ function bindCanvasEvents() {
   document.getElementById('radarSortSelect')?.addEventListener('change', (e) => {
     state.filters.sort = e.target.value;
     renderCurrentTab();
+  });
+
+  const execHolderScan = async (addr) => {
+    const clean = String(addr || '').trim();
+    if (!clean) return toast('Connect wallet or enter a 0x holder address', 'warn');
+    state.holderScanInput = clean;
+    state.holderScanning = true;
+    renderCurrentTab();
+    try {
+      toast(`Scanning BNB, X Layer & Base processors for ${shortAddr(clean)}...`);
+      const found = await scanHolderContainers(clean, state.containers);
+      mergeContainers(found);
+      state.filters.holderOnly = clean;
+      state.filters.chain = 'all';
+      state.filters.urgency = 'all';
+      toast(`Found ${found.length} container(s) owned by ${shortAddr(clean)} across 3 chains.`);
+    } catch (err) {
+      toast(err.message || 'Wallet scan failed', 'error');
+    } finally {
+      state.holderScanning = false;
+      renderCurrentTab();
+    }
+  };
+
+  document.getElementById('toggleHolderFinderBtn')?.addEventListener('click', () => {
+    if (state.filters.holderOnly) {
+      state.filters.holderOnly = '';
+      state.holderDrawerOpen = false;
+      renderCurrentTab();
+      return;
+    }
+    const w = getWalletState();
+    if (w.connected && w.address && !state.holderDrawerOpen) {
+      state.holderDrawerOpen = true;
+      execHolderScan(w.address);
+    } else {
+      state.holderDrawerOpen = !state.holderDrawerOpen;
+      renderCurrentTab();
+    }
+  });
+  document.getElementById('runHolderScanBtn')?.addEventListener('click', () => {
+    const val = document.getElementById('holderScanAddrInput')?.value.trim();
+    execHolderScan(val);
+  });
+  document.getElementById('demoHolderScanBtn')?.addEventListener('click', () => {
+    execHolderScan('0x571d447f4f24688eC35Ccf07f1D6993655F6aF15');
   });
 
   canvas.querySelectorAll('[data-deepscan]').forEach((btn) => {

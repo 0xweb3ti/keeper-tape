@@ -629,6 +629,87 @@ export async function deepScanRecentCpus(chainKey, countToScan = 16, onProgress)
 }
 
 /**
+ * Scans across BNB Smart Chain, X Layer, and Base to automatically discover
+ * TapeOut Circuit NFTs & ERC-6551 containers owned by a given 0x wallet address.
+ */
+export async function scanHolderContainers(holderAddress, existingContainers = []) {
+  const clean = String(holderAddress || '').trim().toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(clean)) {
+    throw new Error('Enter a valid 42-character 0x wallet address to scan.');
+  }
+
+  const discovered = new Map();
+  for (const c of existingContainers) {
+    if (c.holder && c.holder.toLowerCase() === clean) {
+      discovered.set(`${c.chain}:${c.container.toLowerCase()}`, c);
+    }
+  }
+
+  await Promise.all(
+    NETWORK_LIST.map(async (net) => {
+      try {
+        const [cntRes] = await rpcBatch(net.key, [{ to: net.factory, sel: SEL.cpuCount, out: ['uint'] }]);
+        if (!cntRes.ok) return;
+        const totalCpus = Number(cntRes.values[0]);
+        if (totalCpus === 0) return;
+
+        // Probe Genesis + key shared CPUs + newest 24 CPUs on each chain
+        const idxSet = new Set([0, 1]);
+        if (net.key === 'bnb' && totalCpus > 1013) idxSet.add(1013);
+        for (let i = Math.max(0, totalCpus - 24); i < totalCpus; i++) idxSet.add(i);
+        const cpuIndices = [...idxSet].filter((i) => i < totalCpus);
+
+        const cpuRes = await rpcBatch(
+          net.key,
+          cpuIndices.map((i) => ({ to: net.factory, sel: SEL.cpuAt, types: ['uint256'], values: [i], out: ['address'] })),
+        );
+
+        const validCpus = [];
+        cpuIndices.forEach((cpuIdx, idx) => {
+          if (cpuRes[idx]?.ok) validCpus.push({ cpuIdx, addr: cpuRes[idx].values[0] });
+        });
+
+        // Batch ERC-721 balanceOf(holder) across all candidate processors
+        const balRes = await rpcBatch(
+          net.key,
+          validCpus.map((c) => ({ to: c.addr, sel: SEL.balanceOf, types: ['address'], values: [clean], out: ['uint'] })),
+        );
+
+        const ownedCpus = validCpus.filter((_, i) => balRes[i]?.ok && balRes[i].values[0] > 0n);
+        if (!ownedCpus.length) return;
+
+        // Check tokenIds 1..6 on each processor where holder owns >=1 Circuit NFT
+        const tokenProbes = [];
+        for (const c of ownedCpus) {
+          for (let tid = 1; tid <= 6; tid++) {
+            tokenProbes.push({ cpuIdx: c.cpuIdx, addr: c.addr, tid });
+          }
+        }
+
+        const ownerRes = await rpcBatch(
+          net.key,
+          tokenProbes.map((p) => ({ to: p.addr, sel: SEL.ownerOf, types: ['uint256'], values: [p.tid], out: ['address'] })),
+        );
+
+        const matchedTokens = tokenProbes.filter((_, i) => ownerRes[i]?.ok && ownerRes[i].values[0].toLowerCase() === clean);
+        for (const hit of matchedTokens.slice(0, 12)) {
+          try {
+            const snap = await inspectByName(net.key, BigInt(hit.tid), BigInt(hit.cpuIdx), { includeFiles: true });
+            discovered.set(`${snap.chain}:${snap.container.toLowerCase()}`, snap);
+          } catch {
+            // ignore individual errors
+          }
+        }
+      } catch {
+        // ignore chain scan error gracefully
+      }
+    }),
+  );
+
+  return [...discovered.values()];
+}
+
+/**
  * Reads full raw file bytes from SiteRegistry (using read() or paged readRange()),
  * then locally verifies WebCrypto SHA-256 against the on-chain declared hash!
  */
