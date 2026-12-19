@@ -3,6 +3,10 @@
 **TapeOut Protocol Multichain `DomainBinding` Runway Matrix, 10-Year Lock Vault & MultiTape Cross-Chain `SiteRegistry` Mirror**  
 A 100% **Zero-Web2-Pure** operations, security, and permanence terminal for **DeWEB (`tape://`)** across **BNB Smart Chain (`#56`)**, **X Layer (`#196`)**, and **Base (`#8453`)** — built natively around **TapeKit (`SPEC.md`)**, **`$BEM`**, **`TAP-10` (`TapeSend`)**, and **`TAP-11` (`TapeAPI`)**.
 
+**Live App:** [https://0xweb3ti.github.io/keeper-tape/](https://0xweb3ti.github.io/keeper-tape/) · **Single-File `tape://` Bundle:** [`./dist/index.html`](./dist/index.html) · **Author:** [x.com/0xweb3_ti](https://x.com/0xweb3_ti)
+
+![Keeper.tape — Black Diamond Edition Live UI](./preview.png)
+
 ---
 
 ## Why Keeper.tape Exists
@@ -11,7 +15,7 @@ In the **TapeOut** ecosystem, every `tape://` website lives inside an **ERC-6551
 
 **Keeper.tape** closes all of those gaps in a single zero-dependency client:
 
-1. **`01 ◆ Runway Matrix`** — Live multichain `DomainBinding` expiry & sniper board across BNB Smart Chain, X Layer, and Base with real-time `cpuCount`, `monthlyFee()` zero-fee lock detection, ERC-1967 UUPS pinned-implementation verification, deep CPU scanning, active operator warning badges, and legacy `syncContainer()` rescue detection.
+1. **`01 ◆ Runway Matrix` & Wallet Auto-Finder** — Live multichain `DomainBinding` expiry & sniper board across BNB Smart Chain, X Layer, and Base with real-time `cpuCount`, `monthlyFee()` zero-fee lock detection, ERC-1967 UUPS pinned-implementation verification, **3-Chain Wallet / Holder Container Auto-Finder (`◆ MY WALLET VAULTS`)**, deep CPU scanning, active operator warning badges, and legacy `syncContainer()` rescue detection.
 2. **`02 ◆ 10Y Lock Vault`** — Inspect any `SPEC.md §2` `.tape` domain (`4246.0.tape`, `1.2.501.tape`, `1.3.1.tape`, `#4246@0`, `0x<processor>#<id>`, or `0x` ERC-6551 container), auto-calculate maximum allowed renewal months under `DomainBinding.MAX_AHEAD()` (10-year cap), run **0-gas `eth_call` simulations**, sign `DomainBinding.bind()`, audit live `SiteRegistry` operators (`operatorOf`, `operatorUntil`, `operatorSetBy`) up to `OPERATOR_TTL_MAX` (30d) with **1-click Emergency Revoke**, export **1200×675 Black Diamond Proof Card PNGs**, download **SHA-256-verified `.zip` cold backups**, export **RFC 5545 `.ics` calendar reminders**, and inspect files with **Sandboxed Preview** + **`SPEC.md §8` Zero-Web2 Purity Audit**.
 3. **`03 ◆ MultiTape Mirror`** — Real-time 3-chain gas & 24,000-byte chunk storage arbitrage matrix, cross-chain WebCrypto SHA-256 manifest drift comparator, and guided `putFile` / `appendChunk` / `setFallback` cloner.
 4. **`04 ◆ Perpetual Engine`** — Self-paying DeWEB sustainability calculator powered by live PancakeSwap v3 `slot0()` `$BEM` pricing, `TAP-11` cryptographically signed `BNB/USD` (`api.tapeapi.fun`), on-chain Base Chainlink `ETH/USD`, and live `OKB/USD`.

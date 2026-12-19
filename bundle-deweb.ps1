@@ -1,4 +1,4 @@
-# Keeper.tape Zero-Dependency Single-File DeWEB Bundler
+﻿# Keeper.tape Zero-Dependency Single-File DeWEB Bundler
 # Packs index.html + styles.css + all 7 ES modules into dist/index.html
 # Ready to deploy straight onto any TapeOut SiteRegistry container (<= 24,000 B chunks)
 
@@ -34,8 +34,12 @@ foreach ($Mod in $Modules) {
 
 $CombinedJs = "(function(){`n'use strict';`n" + ($JsParts -join "`n`n") + "`n})();"
 
+# Strip external Web2 social OG meta tags & external anchor href inside the on-chain dist/index.html bundle so it scores 100/100 SPEC.md §8 Purity inside TapeKit
+$CleanHtml = [regex]::Replace($Html, '(?ms)\s*<!-- SOCIAL_OG_START -->[\s\S]*?<!-- SOCIAL_OG_END -->', '')
+$CleanHtml = $CleanHtml.Replace('<a href="https://x.com/0xweb3_ti" target="_blank" rel="noopener noreferrer" class="footer-xlink mono">x.com/0xweb3_ti</a>', '<span class="footer-xlink mono">x.com/0xweb3_ti</span>')
+
 # Inline CSS and JS into HTML (literal Replace avoids regex $-substitution issues)
-$Bundled = $Html.Replace('<link rel="stylesheet" href="./styles.css" />', ("<style>`n" + $Css + "`n</style>"))
+$Bundled = $CleanHtml.Replace('<link rel="stylesheet" href="./styles.css" />', ("<style>`n" + $Css + "`n</style>"))
 $Bundled = $Bundled.Replace('<script type="module" src="./src/app.js"></script>', ("<script>`n" + $CombinedJs + "`n</script>"))
 
 $OutPath = Join-Path $DistDir "index.html"
