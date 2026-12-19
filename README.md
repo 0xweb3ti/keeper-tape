@@ -51,4 +51,4 @@ Packs the entire HTML + CSS + ES Module stack into a standalone `dist/index.html
 ---
 
 ## License
-MIT
+MIT License · [x.com/0xweb3_ti](https://x.com/0xweb3_ti)
