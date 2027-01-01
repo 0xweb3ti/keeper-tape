@@ -4,7 +4,8 @@
 // 3. RFC 5545 .ics Expiry Calendar Reminder Generator (30d & 7d alarms)
 // 4. Zero-Web2 Purity Scanner (detects external CDN / font / script leaks)
 
-import { NETWORKS } from './config.js?v=bd3';
+import { NETWORKS } from './config.js?v=bd4';
+import { t, getLang } from './i18n.js?v=bd4';
 
 // ---------------- 1. Pure JS ZIP Writer (Store method, zero dependencies) ----------------
 
@@ -141,7 +142,7 @@ export function buildExpiryIcs(snap) {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Keeper.tape//TapeOut Runway Guardian//EN',
+    `PRODID:${t('ics.prodId')}`,
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'BEGIN:VEVENT',
@@ -149,17 +150,17 @@ export function buildExpiryIcs(snap) {
     `DTSTAMP:${icsStamp(now)}`,
     `DTSTART;VALUE=DATE:${icsDateOnly(expDate)}`,
     `DTEND;VALUE=DATE:${icsDateOnly(endDate)}`,
-    `SUMMARY:[TapeOut] Renew ${snap.uri} before DomainBinding expires`,
-    `DESCRIPTION:Canonical URI: ${snap.uri}\\nChain: ${net.name} (ChainId ${net.chainId})\\nERC-6551 Container: ${snap.container}\\nDomainBinding Contract: ${net.binding}\\nCurrent Expiry (UTC): ${expDate.toISOString()}\\n\\nOpen Keeper.tape Renew Desk to lock up to 120 months ahead.`,
+    `SUMMARY:${t('ics.summary', { uri: snap.uri })}`,
+    `DESCRIPTION:${t('ics.description', { uri: snap.uri, chain: net.name, chainId: net.chainId, container: snap.container, binding: net.binding, expiry: expDate.toISOString() })}`,
     'BEGIN:VALARM',
     'ACTION:DISPLAY',
     'TRIGGER:-P30D',
-    `DESCRIPTION:30 days left before ${snap.uri} DomainBinding lease expires!`,
+    `DESCRIPTION:${t('ics.alarm30', { uri: snap.uri })}`,
     'END:VALARM',
     'BEGIN:VALARM',
     'ACTION:DISPLAY',
     'TRIGGER:-P7D',
-    `DESCRIPTION:URGENT: 7 days left before ${snap.uri} DomainBinding lease expires!`,
+    `DESCRIPTION:${t('ics.alarm7', { uri: snap.uri })}`,
     'END:VALARM',
     'END:VEVENT',
     'END:VCALENDAR',
@@ -203,14 +204,14 @@ export function analyzeCodePurity(text, filename = '') {
     seen.add(`${kind}:${url}`);
     let host = '';
     try { host = new URL(url.startsWith('//') ? 'https:' + url : url).hostname.toLowerCase(); } catch {}
-    const isAllowedRpc = kind === 'Runtime RPC/API Fetch' && ALLOWED_RPC_HOSTS.some((h) => host === h || host.endsWith('.' + h));
+    const isAllowedRpc = kind === t('file.kindFetch') && ALLOWED_RPC_HOSTS.some((h) => host === h || host.endsWith('.' + h));
     leaks.push({
       kind,
       url,
       host,
       severity: isAllowedRpc ? 'rpc' : severity,
       penalty: isAllowedRpc ? 0 : penalty,
-      note: isAllowedRpc ? 'Allowed public TapeOut/EVM RPC endpoint' : 'SPEC.md §8 external reference — blocked by strict DeWEB CSP',
+      note: isAllowedRpc ? t('file.noteAllowed') : t('file.noteBlocked'),
     });
   };
 
@@ -228,12 +229,12 @@ export function analyzeCodePurity(text, filename = '') {
     }
   };
 
-  scanRe(SPEC8_ATTR, 'HTML Attribute (SPEC §8)', 25, 'critical');
-  scanRe(SPEC8_SRCSET, 'HTML srcset (SPEC §8)', 20, 'warn', true);
-  scanRe(SPEC8_CSS_URL, 'CSS url() (SPEC §8)', 20, 'warn');
-  scanRe(SPEC8_CSS_IMPORT, 'CSS @import (SPEC §8)', 25, 'critical');
-  scanRe(SPEC8_META_REFRESH, 'Meta Refresh Redirect (SPEC §8)', 30, 'critical');
-  scanRe(RUNTIME_FETCH, 'Runtime RPC/API Fetch', 15, 'warn');
+  scanRe(SPEC8_ATTR, t('file.kindAttr'), 25, 'critical');
+  scanRe(SPEC8_SRCSET, t('file.kindSrcset'), 20, 'warn', true);
+  scanRe(SPEC8_CSS_URL, t('file.kindCssUrl'), 20, 'warn');
+  scanRe(SPEC8_CSS_IMPORT, t('file.kindCssImport'), 25, 'critical');
+  scanRe(SPEC8_META_REFRESH, t('file.kindRefresh'), 30, 'critical');
+  scanRe(RUNTIME_FETCH, t('file.kindFetch'), 15, 'warn');
 
   const totalPenalty = leaks.reduce((acc, l) => acc + l.penalty, 0);
   const score = Math.max(0, 100 - totalPenalty);
@@ -316,16 +317,23 @@ export function renderProofCardDataUrl(snap, chainStatus, market) {
   ctx.fillRect(-3, -3, 6, 6);
   ctx.restore();
 
+  const sans = getLang() === 'zh-CN'
+    ? '"PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif'
+    : '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const mono = getLang() === 'zh-CN'
+    ? 'ui-monospace, Consolas, "PingFang SC", "Microsoft YaHei", monospace'
+    : 'ui-monospace, Consolas, monospace';
+
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 21px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.font = `800 21px ${sans}`;
   ctx.fillText('KEEPER.TAPE', 102, 85);
 
   ctx.fillStyle = '#8b96aa';
-  ctx.font = '600 12.5px ui-monospace, Consolas, monospace';
-  ctx.fillText('BLACK DIAMOND EDITION  //  ON-CHAIN LEASE CERTIFICATE', 262, 84);
+  ctx.font = `600 12.5px ${mono}`;
+  ctx.fillText(t('proof.edition'), 262, 84);
 
   // Right Verified Badge
-  const verifiedText = chainStatus?.storesVerified ? '◆ UUPS PINNED  ·  A+ SPEC §8' : '◆ DIRECT MAINNET RPC VERIFIED';
+  const verifiedText = chainStatus?.storesVerified ? t('proof.uups') : t('proof.rpc');
   drawRoundedRect(ctx, W - 365, 58, 305, 36, 3);
   ctx.fillStyle = 'rgba(229, 192, 123, 0.11)';
   ctx.fill();
@@ -333,7 +341,7 @@ export function renderProofCardDataUrl(snap, chainStatus, market) {
   ctx.lineWidth = 1.2;
   ctx.stroke();
   ctx.fillStyle = '#e5c07b';
-  ctx.font = '700 12.5px ui-monospace, Consolas, monospace';
+  ctx.font = `700 12.5px ${mono}`;
   ctx.fillText(verifiedText, W - 344, 81);
 
   // Specular Hairline Divider
@@ -341,26 +349,26 @@ export function renderProofCardDataUrl(snap, chainStatus, market) {
   ctx.beginPath(); ctx.moveTo(62, 116); ctx.lineTo(W - 62, 116); ctx.stroke();
 
   // Hero Container Title
-  const expUtc = snap.paidUntil ? new Date(snap.paidUntil * 1000).toISOString().slice(0, 10) : 'UNPAID';
+  const expUtc = snap.paidUntil ? new Date(snap.paidUntil * 1000).toISOString().slice(0, 10) : t('proof.unpaid');
   const statusAccent = snap.status === 'critical' ? '#f87171' : snap.status === 'watch' ? '#e5c07b' : snap.isLive ? '#34d399' : '#94a3b8';
   const statusHeadline = !snap.isLive
-    ? '◆ UNPAID / INACTIVE LEASE'
+    ? t('proof.inactive')
     : snap.runwayDays >= 1800
-      ? `◆ IMMORTALIZED UNTIL ${expUtc.slice(0, 4)}`
+      ? t('proof.immortal', { year: expUtc.slice(0, 4) })
       : snap.runwayDays <= 30
-        ? '◆ CRITICAL RUNWAY WARNING'
-        : `◆ ACTIVE ON-CHAIN LEASE  ·  EXP ${expUtc}`;
+        ? t('proof.critical')
+        : t('proof.active', { date: expUtc });
 
   ctx.fillStyle = statusAccent;
-  ctx.font = '700 14.5px ui-monospace, Consolas, monospace';
+  ctx.font = `700 14.5px ${mono}`;
   ctx.fillText(statusHeadline, 62, 160);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 52px ui-monospace, Consolas, monospace';
+  ctx.font = `800 52px ${mono}`;
   ctx.fillText(snap.uri, 60, 224);
 
   ctx.fillStyle = '#9aa5b8';
-  ctx.font = '500 19px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.font = `500 19px ${sans}`;
   const subLabel = `${snap.label}  ·  ${snap.chainName} (#${snap.chainId})  ·  CPU #${snap.cpu} / Token #${snap.tokenId}`;
   ctx.fillText(subLabel.slice(0, 88), 62, 264);
 
@@ -386,38 +394,38 @@ export function renderProofCardDataUrl(snap, chainStatus, market) {
   }
 
   const runwayStr = snap.isLive
-    ? (snap.runwayDays >= 365 ? `${(snap.runwayDays / 365.25).toFixed(1)} YEARS (${Math.floor(snap.runwayDays).toLocaleString()} DAYS)` : `${Math.floor(snap.runwayDays)} DAYS REMAINING`)
-    : '0 DAYS REMAINING';
+    ? (snap.runwayDays >= 365 ? t('proof.yearsDays', { yrs: (snap.runwayDays / 365.25).toFixed(1), days: Math.floor(snap.runwayDays).toLocaleString() }) : t('proof.daysLeft', { days: Math.floor(snap.runwayDays) }))
+    : t('proof.zeroDays');
   ctx.fillStyle = '#f1f5f9';
-  ctx.font = '700 13.5px ui-monospace, Consolas, monospace';
-  ctx.fillText(`RUNWAY: ${runwayStr}`, barX, barY + 40);
+  ctx.font = `700 13.5px ${mono}`;
+  ctx.fillText(t('proof.runway', { text: runwayStr }), barX, barY + 40);
   ctx.fillStyle = '#8b96aa';
   ctx.textAlign = 'right';
-  ctx.fillText(`10-YEAR MAX CAP  ·  EXPIRES ${expUtc} UTC`, barX + barW, barY + 40);
+  ctx.fillText(t('proof.cap', { date: expUtc }), barX + barW, barY + 40);
   ctx.textAlign = 'left';
 
   // 4 Faceted Metric Tiles
   const boxes = [
     {
-      label: 'ERC-6551 CONTAINER',
+      label: t('proof.container'),
       val: `${snap.container.slice(0, 10)}…${snap.container.slice(-6)}`,
-      sub: `Holder: ${snap.holder ? `${snap.holder.slice(0, 8)}…${snap.holder.slice(-4)}` : '—'}`,
+      sub: t('proof.holder', { addr: snap.holder ? `${snap.holder.slice(0, 8)}…${snap.holder.slice(-4)}` : '—' }),
       color: '#ffffff',
     },
     {
-      label: 'SITE REGISTRY BUNDLE',
-      val: `${snap.pathCount} File${snap.pathCount === 1 ? '' : 's'}`,
-      sub: `${(snap.totalBytes / 1024).toFixed(1)} KB · ${snap.totalChunks} chunks (SHA-256)`,
+      label: t('proof.bundle'),
+      val: t(snap.pathCount === 1 ? 'proof.bundleVal' : 'proof.bundleValN', { n: snap.pathCount }),
+      sub: t('proof.bundleSub', { kb: (snap.totalBytes / 1024).toFixed(1), chunks: snap.totalChunks }),
       color: '#e5c07b',
     },
     {
-      label: 'OPERATOR SECURITY AUDIT',
-      val: snap.operatorActive ? (snap.operatorStaleOwnerRisk ? 'STALE OP RISK' : 'DELEGATED OP') : 'CLEAN (NO OP)',
-      sub: snap.operatorActive ? `${snap.operatorAddress.slice(0, 10)}… active` : 'Only Circuit NFT holder can edit',
+      label: t('proof.opAudit'),
+      val: snap.operatorActive ? (snap.operatorStaleOwnerRisk ? t('proof.stale') : t('proof.delegated')) : t('proof.clean'),
+      sub: snap.operatorActive ? t('proof.opActive', { addr: snap.operatorAddress.slice(0, 10) }) : t('proof.holderOnly'),
       color: snap.operatorStaleOwnerRisk ? '#f87171' : snap.operatorActive ? '#e5c07b' : '#34d399',
     },
     {
-      label: 'ERC-6551 TREASURY',
+      label: t('proof.treasury'),
       val: `${snap.nativeBalanceEth.toFixed(4)} ${snap.currency}`,
       sub: snap.chain === 'bnb' && snap.bemBalance > 0 ? `+ ${snap.bemBalance.toFixed(2)} $BEM` : `Block #${chainStatus?.blockNumber ? chainStatus.blockNumber.toLocaleString() : '—'}`,
       color: '#ffffff',
@@ -436,16 +444,16 @@ export function renderProofCardDataUrl(snap, chainStatus, market) {
     ctx.stroke();
 
     ctx.fillStyle = '#7c879b';
-    ctx.font = '700 10.5px ui-monospace, Consolas, monospace';
+    ctx.font = `700 10.5px ${mono}`;
     ctx.fillText(`◆ ${b.label}`, bx + 16, by + 30);
 
     ctx.fillStyle = b.color;
-    ctx.font = '700 19.5px ui-monospace, Consolas, monospace';
+    ctx.font = `700 19.5px ${mono}`;
     ctx.fillText(b.val, bx + 16, by + 74);
 
     ctx.fillStyle = '#8b96aa';
-    ctx.font = '500 12px ui-monospace, Consolas, monospace';
-    ctx.fillText(b.sub.slice(0, 28), bx + 16, by + 108);
+    ctx.font = `500 12px ${mono}`;
+    ctx.fillText(b.sub.slice(0, getLang() === 'zh-CN' ? 22 : 28), bx + 16, by + 108);
   });
 
   // Footer Provenance Strip
@@ -453,13 +461,13 @@ export function renderProofCardDataUrl(snap, chainStatus, market) {
   ctx.beginPath(); ctx.moveTo(62, 556); ctx.lineTo(W - 62, 556); ctx.stroke();
 
   ctx.fillStyle = '#7c879b';
-  ctx.font = '600 12.5px ui-monospace, Consolas, monospace';
+  ctx.font = `600 12.5px ${mono}`;
   const issued = new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
-  ctx.fillText(`ISSUED: ${issued}   ·   $BEM $${(market?.bemUsd || 0).toFixed(2)}   ·   BNB $${(market?.bnbUsd || 0).toFixed(2)}`, 62, 596);
+  ctx.fillText(t('proof.issued', { issued, bem: (market?.bemUsd || 0).toFixed(2), bnb: (market?.bnbUsd || 0).toFixed(2) }), 62, 596);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#e5c07b';
-  ctx.fillText('◆ VERIFIED BY KEEPER.TAPE  ·  TAPEOUT PROTOCOL', W - 62, 596);
+  ctx.fillText(t('proof.verifiedBy'), W - 62, 596);
   ctx.textAlign = 'left';
 
   return canvas.toDataURL('image/png');

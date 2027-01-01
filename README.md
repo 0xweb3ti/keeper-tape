@@ -5,6 +5,8 @@ A 100% **Zero-Web2-Pure** operations, security, and permanence terminal for **De
 
 **Live App:** [https://0xweb3ti.github.io/keeper-tape/](https://0xweb3ti.github.io/keeper-tape/) · **Single-File `tape://` Bundle:** [`./dist/index.html`](./dist/index.html) · **Author:** [x.com/0xweb3_ti](https://x.com/0xweb3_ti)
 
+The control room ships in **English** and **简体中文**. Use the **English / 中文** switch in the top bar, open `?lang=zh` or `?lang=en`, or rely on the browser language on first visit. The choice is stored in `localStorage`.
+
 ![Keeper.tape — Black Diamond Edition Live UI](./preview.png)
 
 ---

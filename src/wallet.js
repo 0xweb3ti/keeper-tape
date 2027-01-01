@@ -1,7 +1,8 @@
 // Zero-dependency EIP-1193 Browser Wallet Bridge (MetaMask, OKX Wallet, Rabby, Coinbase)
 
-import { NETWORKS, networkByChainId } from './config.js?v=bd3';
-import { toChecksumAddress } from './crypto.js?v=bd3';
+import { NETWORKS, networkByChainId } from './config.js?v=bd4';
+import { toChecksumAddress } from './crypto.js?v=bd4';
+import { t } from './i18n.js?v=bd4';
 
 const walletState = {
   connected: false,
@@ -30,7 +31,7 @@ export function hasInjectedWallet() {
 
 export async function connectWallet() {
   if (!hasInjectedWallet()) {
-    throw new Error('No Web3 wallet detected. Install MetaMask, OKX Wallet, or Rabby to sign renewals and mirror transactions.');
+    throw new Error(t('err.noWallet'));
   }
   const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
   const chainHex = await window.ethereum.request({ method: 'eth_chainId' });
@@ -56,8 +57,8 @@ export async function connectWallet() {
 
 export async function ensureChain(chainKey) {
   const net = NETWORKS[chainKey];
-  if (!net) throw new Error(`Unknown chain ${chainKey}`);
-  if (!hasInjectedWallet()) throw new Error('Connect a Web3 wallet first.');
+  if (!net) throw new Error(t('err.unknownChain', { chain: chainKey }));
+  if (!hasInjectedWallet()) throw new Error(t('err.connectFirst'));
   if (walletState.chainId === net.chainId) return;
 
   try {
