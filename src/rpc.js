@@ -2,8 +2,9 @@
 // - Collapses 100+ eth_call / eth_getBalance reads per chain into ONE single Multicall3 HTTP request (~300ms!)
 // - Uses 1600ms hedged parallel failover across CORS-verified global Anycast RPCs (zero rate-limit storms)
 
-import { NETWORKS, NETWORK_LIST, MULTICALL3_ADDRESS } from './config.js?v=bd3';
-import { SEL, encodeCall, decodeResult, encodeMulticall3, decodeMulticall3 } from './crypto.js?v=bd3';
+import { NETWORKS, NETWORK_LIST, MULTICALL3_ADDRESS } from './config.js?v=bd4';
+import { SEL, encodeCall, decodeResult, encodeMulticall3, decodeMulticall3 } from './crypto.js?v=bd4';
+import { t } from './i18n.js?v=bd4';
 
 const rpcHealth = {};
 for (const net of NETWORK_LIST) {
@@ -127,7 +128,7 @@ async function hedgedPost(chainKey, endpoints, buildPayload) {
 
 export async function rpcRequest(chainKey, method, params = []) {
   const net = NETWORKS[chainKey];
-  if (!net) throw new Error(`Unknown chain: ${chainKey}`);
+  if (!net) throw new Error(t('err.unknownChain', { chain: chainKey }));
   const endpoints = orderedEndpoints(chainKey);
   const { json } = await hedgedPost(chainKey, endpoints, () => ({
     jsonrpc: '2.0',
@@ -144,7 +145,7 @@ export async function rpcRequest(chainKey, method, params = []) {
  */
 export async function rpcBatch(chainKey, items, blockTag = 'latest') {
   const net = NETWORKS[chainKey];
-  if (!net) throw new Error(`Unknown chain: ${chainKey}`);
+  if (!net) throw new Error(t('err.unknownChain', { chain: chainKey }));
   if (!items.length) return [];
 
   const canMulticall = items.length >= 3 && items.every((it) => !it.method || it.method === 'eth_getBalance');

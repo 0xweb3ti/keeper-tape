@@ -16,9 +16,10 @@ import {
   CHUNK_MAX_BYTES,
   RANGE_READ_BYTES,
   networkByArea,
-} from './config.js?v=bd3';
-import { SEL, keccakHex, encodeCall, sha256Hex, toChecksumAddress } from './crypto.js?v=bd3';
-import { rpcRequest, rpcBatch } from './rpc.js?v=bd3';
+} from './config.js?v=bd4';
+import { SEL, keccakHex, encodeCall, sha256Hex, toChecksumAddress } from './crypto.js?v=bd4';
+import { rpcRequest, rpcBatch } from './rpc.js?v=bd4';
+import { t } from './i18n.js?v=bd4';
 
 async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 3500) {
   const ctl = new AbortController();
@@ -57,7 +58,7 @@ export function formatDisplayUri(chainKey, tokenId, cpuIndex) {
  */
 export function parseTapeTarget(raw) {
   const s = String(raw || '').trim().toLowerCase().replace(/^(?:web\+)?tape:\/\//, '').replace(/\/.*$/, '');
-  if (!s) throw new Error('Enter a .tape name (e.g. 4246.0.tape, 1.2.501.tape, #4246@0) or 0x container address');
+  if (!s) throw new Error(t('err.emptyTarget'));
 
   // Official SPEC §2 circuitContract#tokenId syntax
   const circuitForm = s.match(/^(0x[0-9a-f]{40})#(\d+)$/);
@@ -80,7 +81,7 @@ export function parseTapeTarget(raw) {
   const hashForm = s.match(/^#?(\d+)@(?:(\d+)\.)?(\d+)$/);
   if (hashForm) {
     const net = hashForm[2] ? networkByArea(Number(hashForm[2])) : NETWORKS.bnb;
-    if (!net) throw new Error(`Unknown chain area code: ${hashForm[2]} (2 = X Layer, 3 = Base)`);
+    if (!net) throw new Error(t('err.unknownArea', { code: hashForm[2] }));
     return { kind: 'name', chain: net.key, tokenId: BigInt(hashForm[1]), cpu: BigInt(hashForm[3]) };
   }
 
@@ -88,7 +89,7 @@ export function parseTapeTarget(raw) {
   const hostForm = s.replace(/\.tapekit\.org$/, '').match(/^([1-9]\d*)-(?:([1-9]\d*)-)?(\d+)$/);
   if (hostForm) {
     const net = hostForm[2] ? networkByArea(Number(hostForm[2])) : NETWORKS.bnb;
-    if (!net) throw new Error(`Unknown chain area code: ${hostForm[2]}`);
+    if (!net) throw new Error(t('err.unknownAreaShort', { code: hostForm[2] }));
     return { kind: 'name', chain: net.key, tokenId: BigInt(hostForm[1]), cpu: BigInt(hostForm[3]) };
   }
 
@@ -96,7 +97,7 @@ export function parseTapeTarget(raw) {
   const threePart = s.match(/^(\d+)\.(\d+)\.(\d+)(?:\.tape)?\.?$/);
   if (threePart) {
     const net = networkByArea(Number(threePart[2]));
-    if (!net) throw new Error(`Unknown chain area code: ${threePart[2]} (use 2 for X Layer, 3 for Base)`);
+    if (!net) throw new Error(t('err.unknownAreaUse', { code: threePart[2] }));
     return { kind: 'name', chain: net.key, tokenId: BigInt(threePart[1]), cpu: BigInt(threePart[3]) };
   }
 
@@ -106,7 +107,7 @@ export function parseTapeTarget(raw) {
     return { kind: 'name', chain: 'bnb', tokenId: BigInt(twoPart[1]), cpu: BigInt(twoPart[2]) };
   }
 
-  throw new Error(`Unrecognized format "${raw}". Try 4246.0.tape, 1.2.501.tape, 1.3.1.tape, #4246@0, or a 0x container.`);
+  throw new Error(t('err.unrecognized', { raw }));
 }
 
 /**
@@ -268,7 +269,7 @@ export async function fetchAllChainStatuses() {
         short: n.short,
         currency: n.currency,
         chainId: n.chainId,
-        error: settled[idx].reason?.message || 'RPC unavailable',
+        error: settled[idx].reason?.message || t('toast.rpcUnavailable'),
       };
     }
   });
@@ -306,7 +307,7 @@ async function resolveByCircuitAndToken(circuitsAddr, tokenId) {
     }),
   );
   const found = probes.find(Boolean);
-  if (!found) throw new Error(`Processor contract ${circuitsAddr}#${tokenId} not found on BNB, X Layer, or Base.`);
+  if (!found) throw new Error(t('err.processorNotFound', { addr: circuitsAddr, tokenId }));
   return found;
 }
 
@@ -354,18 +355,18 @@ async function resolveByContainerAddress(containerAddr) {
     }),
   );
   const found = probes.find(Boolean);
-  if (!found) throw new Error(`Container ${containerAddr} not found as an opened TapeOut ERC-6551 account on BNB, X Layer, or Base.`);
+  if (!found) throw new Error(t('err.containerNotFound', { addr: containerAddr }));
   return found;
 }
 
 export async function inspectByName(chainKey, tokenId, cpuIndex, opts = {}) {
   const net = NETWORKS[chainKey];
-  if (!net) throw new Error(`Unknown chain: ${chainKey}`);
+  if (!net) throw new Error(t('err.unknownChain', { chain: chainKey }));
 
   const [cpuRes] = await rpcBatch(chainKey, [
     { to: net.factory, sel: SEL.cpuAt, types: ['uint256'], values: [cpuIndex], out: ['address'] },
   ]);
-  if (!cpuRes.ok) throw new Error(`Processor #${cpuIndex} does not exist on ${net.name}.`);
+  if (!cpuRes.ok) throw new Error(t('err.processorMissing', { cpu: cpuIndex, chain: net.name }));
   const circuits = cpuRes.values[0];
 
   const [acctRes, openedRes, ownerRes, cpuNameRes] = await rpcBatch(chainKey, [
@@ -375,7 +376,7 @@ export async function inspectByName(chainKey, tokenId, cpuIndex, opts = {}) {
     { to: circuits, sel: SEL.name, out: ['string'] },
   ]);
 
-  if (!acctRes.ok) throw new Error('Failed to derive ERC-6551 container address.');
+  if (!acctRes.ok) throw new Error(t('err.deriveFailed'));
   const container = acctRes.values[0];
   return inspectDirectContainer(chainKey, circuits, tokenId, container, cpuIndex, {
     opened: openedRes.ok ? openedRes.values[0] : false,
@@ -797,7 +798,7 @@ export async function scanSeedContainers(onProgress, onBundleEnrich) {
 export async function deepScanRecentCpus(chainKey, countToScan = 16, onProgress) {
   const net = NETWORKS[chainKey];
   const [cntRes] = await rpcBatch(chainKey, [{ to: net.factory, sel: SEL.cpuCount, out: ['uint'] }]);
-  if (!cntRes.ok) throw new Error(`Cannot read cpuCount on ${net.name}`);
+  if (!cntRes.ok) throw new Error(t('err.cpuCount', { chain: net.name }));
   const totalCpus = Number(cntRes.values[0]);
   const start = Math.max(0, totalCpus - countToScan);
   const cpuIndices = [];
@@ -861,7 +862,7 @@ export async function deepScanRecentCpus(chainKey, countToScan = 16, onProgress)
 export async function scanHolderContainers(holderAddress, existingContainers = []) {
   const clean = String(holderAddress || '').trim().toLowerCase();
   if (!/^0x[0-9a-f]{40}$/.test(clean)) {
-    throw new Error('Enter a valid 42-character 0x wallet address to scan.');
+    throw new Error(t('err.badHolder'));
   }
 
   const discovered = new Map();
@@ -946,7 +947,7 @@ export async function readVerifiedFile(chainKey, container, fileEntry) {
     const [res] = await rpcBatch(chainKey, [
       { to: net.registry, sel: SEL.read, types: ['address', 'string'], values: [container, fileEntry.path], out: ['bytes'] },
     ]);
-    if (!res.ok) throw new Error(`Failed to read ${fileEntry.path}`);
+    if (!res.ok) throw new Error(t('err.readFile', { path: fileEntry.path }));
     bytes = res.values[0];
   } else {
     const ranges = [];
@@ -964,7 +965,7 @@ export async function readVerifiedFile(chainKey, container, fileEntry) {
     bytes = new Uint8Array(total);
     let cursor = 0;
     for (const r of res) {
-      if (!r.ok) throw new Error(`Range read failed on ${fileEntry.path}`);
+      if (!r.ok) throw new Error(t('err.rangeRead', { path: fileEntry.path }));
       bytes.set(r.values[0], cursor);
       cursor += r.values[0].length;
     }
@@ -1075,7 +1076,7 @@ export async function simulateTx(chainKey, { from, to, data, valueWei = 0n }) {
     const res = await rpcRequest(chainKey, 'eth_call', [callObj, 'latest']);
     return { ok: true, result: res };
   } catch (err) {
-    return { ok: false, error: err.message || 'Execution reverted' };
+    return { ok: false, error: err.message || t('err.reverted') };
   }
 }
 
@@ -1088,7 +1089,7 @@ export async function checkTapeSendReachability(canonicalName) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ id: 'keeper-tapesend', params: { name: canonicalName } }),
   }, 4500);
-  if (!j) return { ok: false, error: 'TapeAPI unreachable or timed out' };
+  if (!j) return { ok: false, error: t('err.tapeApiTimeout') };
   return {
     ok: Boolean(j?.ok),
     result: j?.result || null,

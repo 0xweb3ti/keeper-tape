@@ -1,5 +1,5 @@
 ﻿# Keeper.tape Zero-Dependency Single-File DeWEB Bundler
-# Packs index.html + styles.css + all 7 ES modules into dist/index.html
+# Packs index.html + styles.css + all 8 ES modules into dist/index.html
 # Ready to deploy straight onto any TapeOut SiteRegistry container (<= 24,000 B chunks)
 
 $ErrorActionPreference = "Stop"
@@ -11,6 +11,7 @@ $Html = [System.IO.File]::ReadAllText((Join-Path $Root "index.html"), [Text.Enco
 $Css  = [System.IO.File]::ReadAllText((Join-Path $Root "styles.css"), [Text.Encoding]::UTF8)
 
 $Modules = @(
+  "src/i18n.js",
   "src/config.js",
   "src/crypto.js",
   "src/rpc.js",
@@ -39,8 +40,8 @@ $CleanHtml = [regex]::Replace($Html, '(?ms)\s*<!-- SOCIAL_OG_START -->[\s\S]*?<!
 $CleanHtml = $CleanHtml.Replace('<a href="https://x.com/0xweb3_ti" target="_blank" rel="noopener noreferrer" class="footer-xlink mono">x.com/0xweb3_ti</a>', '<span class="footer-xlink mono">x.com/0xweb3_ti</span>')
 
 # Inline CSS and JS into HTML (literal Replace avoids regex $-substitution issues)
-$Bundled = $CleanHtml.Replace('<link rel="stylesheet" href="./styles.css?v=bd3" />', ("<style>`n" + $Css + "`n</style>"))
-$Bundled = $Bundled.Replace('<script type="module" src="./src/app.js?v=bd3"></script>', ("<script>`n" + $CombinedJs + "`n</script>"))
+$Bundled = $CleanHtml.Replace('<link rel="stylesheet" href="./styles.css?v=bd4" />', ("<style>`n" + $Css + "`n</style>"))
+$Bundled = $Bundled.Replace('<script type="module" src="./src/app.js?v=bd4"></script>', ("<script>`n" + $CombinedJs + "`n</script>"))
 
 $OutPath = Join-Path $DistDir "index.html"
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)

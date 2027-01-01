@@ -7,8 +7,8 @@ import {
   CHUNK_MAX_BYTES,
   OPERATOR_TTL_MAX_SEC,
   TAPEAPI,
-} from './config.js?v=bd3';
-import { getRpcHealth } from './rpc.js?v=bd3';
+} from './config.js?v=bd4';
+import { getRpcHealth } from './rpc.js?v=bd4';
 import {
   fetchMarketTelemetry,
   fetchChainStatus,
@@ -29,20 +29,31 @@ import {
   buildSetFallbackCalldata,
   simulateTx,
   checkTapeSendReachability,
-} from './chain.js?v=bd3';
+} from './chain.js?v=bd4';
 import {
   buildZipBlob,
   triggerDownload,
   buildExpiryIcs,
   analyzeCodePurity,
   renderProofCardDataUrl,
-} from './tools.js?v=bd3';
+} from './tools.js?v=bd4';
 import {
   getWalletState,
   onWalletChange,
   connectWallet,
   sendWalletTx,
-} from './wallet.js?v=bd3';
+} from './wallet.js?v=bd4';
+import {
+  t,
+  tNote,
+  fileCountLabel,
+  chunkCountLabel,
+  initI18n,
+  setLang,
+  getLang,
+  onLangChange,
+  isDefaultTapeSendNote,
+} from './i18n.js?v=bd4';
 
 const WATCH_STORAGE_KEY = 'keeper_tape_watchlist_v1';
 const THEME_STORAGE_KEY = 'keeper_tape_theme_v2';
@@ -116,7 +127,7 @@ const state = {
   alertThresholdDays: 180,
   alertTargetName: '4246.0.tape',
   tapeSendCheck: null,
-  tapeSendNote: 'Runway advisory: your .tape container lease is approaching renewal threshold. Lock up to 120 months while BNB/X Layer monthlyFee is 0.',
+  tapeSendNote: '',
 };
 
 // ---------------- Utility Helpers ----------------
@@ -149,17 +160,21 @@ function formatUtcDate(tsSec) {
 }
 
 function formatCountdown(paidUntilSec) {
-  if (!paidUntilSec) return 'Unpaid';
+  if (!paidUntilSec) return t('time.unpaid');
   const diff = paidUntilSec - Math.floor(Date.now() / 1000);
-  if (diff <= 0) return 'Expired';
+  if (diff <= 0) return t('time.expired');
   const days = Math.floor(diff / 86400);
   const hours = Math.floor((diff % 86400) / 3600);
   const mins = Math.floor((diff % 3600) / 60);
   if (days >= 365) {
     const yrs = (days / 365.25).toFixed(1);
-    return `${yrs}y (${days.toLocaleString()}d)`;
+    return t('time.years', { yrs, days: days.toLocaleString() });
   }
-  return `${days}d ${String(hours).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m`;
+  return t('time.dhms', {
+    days,
+    hours: String(hours).padStart(2, '0'),
+    mins: String(mins).padStart(2, '0'),
+  });
 }
 
 function runwayBarPct(days) {
@@ -196,12 +211,12 @@ function toast(msg, kind = 'ok') {
   setTimeout(() => el.remove(), 4200);
 }
 
-async function copyText(text, label = 'Copied to clipboard') {
+async function copyText(text, label) {
   try {
     await navigator.clipboard.writeText(text);
-    toast(label);
+    toast(label || t('toast.copied'));
   } catch {
-    toast('Clipboard permission denied', 'warn');
+    toast(t('toast.clipboardDenied'), 'warn');
   }
 }
 
@@ -231,9 +246,9 @@ function loadWatchlist() {
     }
   } catch {}
   return [
-    { name: '4246.0.tape', note: 'Tapekit Browser Kernel (BNB)' },
-    { name: '11.1013.tape', note: 'TapeAPI Official Public Node' },
-    { name: '1.2.501.tape', note: 'Krisis Scam Detector (X Layer)' },
+    { name: '4246.0.tape', note: t('note.kernel') },
+    { name: '11.1013.tape', note: t('note.tapeapi') },
+    { name: '1.2.501.tape', note: t('note.krisis') },
   ];
 }
 
@@ -253,10 +268,10 @@ function toggleWatch(canonicalName, note = '') {
   const idx = state.watchlist.findIndex((w) => w.name.toLowerCase() === lower);
   if (idx >= 0) {
     state.watchlist.splice(idx, 1);
-    toast(`Removed ${canonicalName} from Guardian Watchlist`);
+    toast(t('toast.watchRemoved', { name: canonicalName }));
   } else {
-    state.watchlist.push({ name: canonicalName, note: note || 'Tracked container' });
-    toast(`Added ${canonicalName} to Guardian Watchlist`);
+    state.watchlist.push({ name: canonicalName, note: note || t('note.tracked') });
+    toast(t('toast.watchAdded', { name: canonicalName }));
   }
   saveWatchlist();
   renderCurrentTab();
@@ -317,7 +332,7 @@ function updateSidebarRpc() {
   const promoBadge = document.getElementById('navBadgePromo');
   if (promoBadge) {
     const anyFree = state.chains.bnb?.isPromoFree || state.chains.xlayer?.isPromoFree;
-    promoBadge.textContent = anyFree ? '0 FEE' : 'VAULT';
+    promoBadge.textContent = anyFree ? t('nav.promoFee') : t('nav.promoVault');
   }
 }
 
@@ -338,7 +353,7 @@ function updateWalletUi() {
     txt.textContent = shortAddr(w.address);
   } else {
     btn.classList.remove('connected');
-    txt.textContent = 'CONNECT WALLET';
+    txt.textContent = t('header.connectWallet');
   }
 }
 
@@ -374,7 +389,7 @@ async function openRenewInspector(target) {
     state.renewMonths = snap.monthlyFeeWei === 0n ? Math.max(1, maxTopUp) : Math.min(12, Math.max(1, maxTopUp));
     history.replaceState(null, '', `#/renew/${snap.canonicalName}`);
   } catch (err) {
-    state.inspectError = err.message || 'Failed to inspect target';
+    state.inspectError = err.message || t('toast.inspectFailed');
     toast(state.inspectError, 'error');
   } finally {
     state.inspectLoading = false;
@@ -406,13 +421,13 @@ function openProofCardModal(snap) {
   const dataUrl = renderProofCardDataUrl(snap, state.chains[snap.chain], state.market);
   state.proofPngUrl = dataUrl;
   state.proofFilename = `keeper-proof-${snap.canonicalName.replace(/[^a-z0-9.-]/gi, '_')}.png`;
-  title.textContent = `${snap.uri} — Runway Proof Card`;
+  title.textContent = `${snap.uri} — ${t('proof.titleSuffix')}`;
   img.src = dataUrl;
   modal.classList.remove('hidden');
 }
 
 async function downloadContainerZipBackup(snap) {
-  if (!snap || !snap.files?.length) return toast('No files stored in SiteRegistry to back up', 'warn');
+  if (!snap || !snap.files?.length) return toast(t('toast.noFilesBackup'), 'warn');
   state.backingUpZip = true;
   state.backupProgress = `0/${snap.files.length}`;
   renderCurrentTab();
@@ -456,9 +471,9 @@ async function downloadContainerZipBackup(snap) {
     const zipBlob = buildZipBlob(entries);
     const fname = `${snap.canonicalName.replace(/[^a-z0-9.-]/gi, '_')}-cold-backup.zip`;
     triggerDownload(zipBlob, fname);
-    toast(`Verified & packed ${snap.files.length} file(s) + manifest-proof.json → ${fname}`);
+    toast(t('toast.backupPacked', { n: snap.files.length, fname }));
   } catch (err) {
-    toast(`Cold backup failed: ${err.message}`, 'error');
+    toast(t('toast.backupFailed', { msg: err.message }), 'error');
   } finally {
     state.backingUpZip = false;
     state.backupProgress = '';
@@ -477,12 +492,12 @@ async function openVerifiedFileModal(chainKey, container, fileEntry) {
 
   modal.classList.remove('hidden');
   setFileModalTab('source');
-  meta.textContent = `${NETWORKS[chainKey].name.toUpperCase()} · SITE REGISTRY BYTE-VERIFIED READ`;
+  meta.textContent = t('file.metaRead', { chain: NETWORKS[chainKey].name.toUpperCase() });
   title.textContent = fileEntry.path;
-  shaStrip.innerHTML = `<span class="muted">Reading ${formatBytes(fileEntry.size)} (${fileEntry.chunkCount} chunk${fileEntry.chunkCount === 1 ? '' : 's'}) &amp; computing local WebCrypto SHA-256...</span>`;
-  content.textContent = 'Fetching raw bytes from on-chain SiteRegistry...';
-  if (iframe) iframe.srcdoc = '<p style="font-family:sans-serif;padding:20px;color:#64748b;">Loading verified on-chain bytes...</p>';
-  if (purityWrap) purityWrap.innerHTML = '<div class="muted">Analyzing Zero-Web2 purity...</div>';
+  shaStrip.innerHTML = `<span class="muted">${t('file.reading', { size: formatBytes(fileEntry.size), chunks: chunkCountLabel(fileEntry.chunkCount) })}</span>`;
+  content.textContent = t('file.fetching');
+  if (iframe) iframe.srcdoc = `<p style="font-family:sans-serif;padding:20px;color:#64748b;">${esc(t('file.loadingPreview'))}</p>`;
+  if (purityWrap) purityWrap.innerHTML = `<div class="muted">${esc(t('file.analyzing'))}</div>`;
 
   try {
     const { bytes, actualSha, verified } = await readVerifiedFile(chainKey, container, fileEntry);
@@ -492,14 +507,14 @@ async function openVerifiedFileModal(chainKey, container, fileEntry) {
 
     const purityPillClass = purity.score === 100 ? 'pill-live' : purity.score >= 70 ? 'pill-watch' : 'pill-critical';
     shaStrip.innerHTML = `
-      <span class="pill ${verified ? 'pill-live' : 'pill-critical'}">${verified ? '✓ SHA-256 VERIFIED' : '✕ HASH MISMATCH'}</span>
-      <span class="pill ${purityPillClass}">PURITY ${purity.grade} (${purity.score}/100)</span>
+      <span class="pill ${verified ? 'pill-live' : 'pill-critical'}">${verified ? t('file.shaOk') : t('file.shaBad')}</span>
+      <span class="pill ${purityPillClass}">${t('file.purityScore', { grade: purity.grade, score: purity.score })}</span>
       <span class="mono muted" style="font-size:11.5px;">SHA: ${esc(actualSha.slice(0, 18))}…</span>
       <span class="pill">${esc(fileEntry.contentType || 'application/octet-stream')} · ${formatBytes(bytes.length)}</span>
     `;
 
     if (isText) {
-      content.textContent = decoded.length > 60000 ? `${decoded.slice(0, 60000)}\n\n... [truncated preview at 60 KB; full ${formatBytes(bytes.length)} SHA-256 verified]` : decoded;
+      content.textContent = decoded.length > 60000 ? `${decoded.slice(0, 60000)}\n\n${t('file.truncated', { size: formatBytes(bytes.length) })}` : decoded;
       if (iframe) {
         if (purity.isHtml) {
           iframe.srcdoc = decoded;
@@ -508,39 +523,39 @@ async function openVerifiedFileModal(chainKey, container, fileEntry) {
         }
       }
     } else {
-      content.textContent = `[Binary asset: ${fileEntry.contentType || 'binary'}, ${bytes.length.toLocaleString()} bytes]\nSHA-256: ${actualSha}`;
-      if (iframe) iframe.srcdoc = `<p style="font-family:sans-serif;padding:24px;color:#334155;">Binary asset (${esc(fileEntry.contentType || 'binary')}, ${formatBytes(bytes.length)}) — SHA-256 verified.</p>`;
+      content.textContent = t('file.binary', { type: fileEntry.contentType || 'binary', bytes: bytes.length.toLocaleString(), sha: actualSha });
+      if (iframe) iframe.srcdoc = `<p style="font-family:sans-serif;padding:24px;color:#334155;">${esc(t('file.binaryPreview', { type: fileEntry.contentType || 'binary', size: formatBytes(bytes.length) }))}</p>`;
     }
 
     if (purityWrap) {
       purityWrap.innerHTML = `
         <div class="grid-3" style="margin-bottom:14px;">
           <div class="metric-box">
-            <span class="metric-label">Zero-Web2 Purity Score</span>
+            <span class="metric-label">${t('file.purityLabel')}</span>
             <span class="metric-val mono" style="font-size:20px;color:${purity.score === 100 ? 'var(--emerald)' : purity.score >= 70 ? 'var(--amber)' : 'var(--crimson)'};">${purity.grade} · ${purity.score}/100</span>
-            <span class="metric-sub">${purity.externalCount === 0 ? 'Zero external Web2 leaks ✓' : `${purity.externalCount} external Web2 link(s) found`}</span>
+            <span class="metric-sub">${purity.externalCount === 0 ? t('file.noLeaks') : t('file.leaksFound', { n: purity.externalCount })}</span>
           </div>
           <div class="metric-box">
-            <span class="metric-label">Allowed RPC / TapeAPI Calls</span>
+            <span class="metric-label">${t('file.rpcLabel')}</span>
             <span class="metric-val mono">${purity.rpcCount}</span>
-            <span class="metric-sub">Direct chain / TapeAPI endpoints</span>
+            <span class="metric-sub">${t('file.rpcSub')}</span>
           </div>
           <div class="metric-box">
-            <span class="metric-label">Byte Integrity</span>
-            <span class="metric-val mono" style="color:${verified ? 'var(--emerald)' : 'var(--crimson)'};">${verified ? 'MATCHED ✓' : 'MISMATCH ✕'}</span>
-            <span class="metric-sub">${formatBytes(bytes.length)} locally hashed</span>
+            <span class="metric-label">${t('file.integrity')}</span>
+            <span class="metric-val mono" style="color:${verified ? 'var(--emerald)' : 'var(--crimson)'};">${verified ? t('file.matched') : t('file.mismatch')}</span>
+            <span class="metric-sub">${t('file.hashed', { size: formatBytes(bytes.length) })}</span>
           </div>
         </div>
         ${purity.leaks.length === 0 ? `
           <div class="audit-box clean">
-            <strong style="color:var(--emerald);">✓ 100% Self-Contained On-Chain File</strong>
-            <div class="muted" style="font-size:12.5px;margin-top:4px;">No external <code>http://</code> or <code>https://</code> script tags, stylesheets, CDN fonts, or external media links detected in <code>${esc(fileEntry.path)}</code>.</div>
+            <strong style="color:var(--emerald);">${t('file.selfContained')}</strong>
+            <div class="muted" style="font-size:12.5px;margin-top:4px;">${t('file.selfContainedDesc', { path: esc(fileEntry.path) })}</div>
           </div>
         ` : purity.leaks.map((l) => `
           <div class="leak-row">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
               <strong style="font-size:12.5px;">${esc(l.kind)}</strong>
-              <span class="pill ${l.penalty === 0 ? 'pill-live' : l.severity === 'critical' ? 'pill-critical' : 'pill-watch'}">${l.penalty === 0 ? 'ALLOWED RPC' : `-${l.penalty} PTS`}</span>
+              <span class="pill ${l.penalty === 0 ? 'pill-live' : l.severity === 'critical' ? 'pill-critical' : 'pill-watch'}">${l.penalty === 0 ? t('file.allowedRpc') : t('file.pts', { n: l.penalty })}</span>
             </div>
             <div class="mono" style="font-size:11.5px;word-break:break-all;">${esc(l.url)}</div>
             <div class="muted" style="font-size:11.5px;margin-top:3px;">${esc(l.note)}</div>
@@ -549,22 +564,22 @@ async function openVerifiedFileModal(chainKey, container, fileEntry) {
       `;
     }
   } catch (err) {
-    shaStrip.innerHTML = `<span class="pill pill-critical">Read failed</span>`;
-    content.textContent = err.message || 'Error reading file from SiteRegistry';
+    shaStrip.innerHTML = `<span class="pill pill-critical">${t('file.readFailed')}</span>`;
+    content.textContent = err.message || t('err.readRegistry');
   }
 }
 
 // ---------------- Render View 1: Runway Radar ----------------
 
 function statusPillHtml(c) {
-  if (c.status === 'syncing') return `<span class="pill">SYNCING…</span>`;
-  if (c.needsLegacySync) return `<span class="pill pill-watch" title="Pre-upgrade payment found; anyone can call syncContainer()">⚠ SYNC NEEDED</span>`;
-  if (c.status === 'critical') return `<span class="pill pill-critical">CRITICAL</span>`;
-  if (c.status === 'watch') return `<span class="pill pill-watch">EXPIRING SOON</span>`;
-  if (c.status === 'live') return `<span class="pill pill-live">LIVE</span>`;
-  if (c.status === 'expired') return `<span class="pill pill-critical">EXPIRED</span>`;
-  if (c.status === 'not-opened') return `<span class="pill">NOT OPENED</span>`;
-  return `<span class="pill">UNPAID</span>`;
+  if (c.status === 'syncing') return `<span class="pill">${t('status.syncing')}</span>`;
+  if (c.needsLegacySync) return `<span class="pill pill-watch" title="${esc(t('status.syncNeededTitle'))}">${t('status.syncNeeded')}</span>`;
+  if (c.status === 'critical') return `<span class="pill pill-critical">${t('status.critical')}</span>`;
+  if (c.status === 'watch') return `<span class="pill pill-watch">${t('status.expiring')}</span>`;
+  if (c.status === 'live') return `<span class="pill pill-live">${t('status.live')}</span>`;
+  if (c.status === 'expired') return `<span class="pill pill-critical">${t('status.expired')}</span>`;
+  if (c.status === 'not-opened') return `<span class="pill">${t('status.notOpened')}</span>`;
+  return `<span class="pill">${t('status.unpaid')}</span>`;
 }
 
 function getFilteredContainers() {
@@ -618,38 +633,35 @@ function renderRadarView() {
     <!-- Asymmetric Black Diamond Monolith Hero + Bento Vault Matrix -->
     <section class="diamond-monolith">
       <div>
-        <div class="hero-kicker"><span class="pulse-gem"></span> BLACK DIAMOND // MULTICHAIN LEASE CHRONOMETER</div>
-        <h1 class="hero-title">Preserve, Lock &amp; Mirror TapeOut Containers Forever</h1>
-        <p class="hero-desc">
-          Real-time on-chain <code>DomainBinding</code> expiry intelligence, 10-year zero-fee lease vaulting,
-          <code>SiteRegistry</code> operator security auditing, and SHA-256 cross-chain mirroring across BNB Smart Chain, X Layer &amp; Base.
-        </p>
+        <div class="hero-kicker"><span class="pulse-gem"></span> ${t('radar.kicker')}</div>
+        <h1 class="hero-title">${t('radar.heroTitle')}</h1>
+        <p class="hero-desc">${t('radar.heroDesc')}</p>
         <div class="hero-actions">
-          <button class="btn btn-primary" type="button" id="heroLockBtn">◆ LOCK 10 YEARS (0 FEE)</button>
-          <button class="btn btn-ghost-dark" type="button" id="heroMirrorBtn">MULTITAPE MIRROR →</button>
+          <button class="btn btn-primary" type="button" id="heroLockBtn">${t('radar.lockBtn')}</button>
+          <button class="btn btn-ghost-dark" type="button" id="heroMirrorBtn">${t('radar.mirrorBtn')}</button>
         </div>
       </div>
 
       <div class="bento-kpis">
         <div class="bento-tile">
-          <div class="micro-label">INDEXED VAULTS</div>
+          <div class="micro-label">${t('radar.indexed')}</div>
           <div class="bento-val mono">${state.containers.length}</div>
-          <div class="bento-sub">${liveCount} active leases · ${singleChainSites} DeWEB apps</div>
+          <div class="bento-sub">${t('radar.indexedSub', { live: liveCount, apps: singleChainSites })}</div>
         </div>
         <div class="bento-tile">
-          <div class="micro-label">CRITICAL &lt; 30 DAYS</div>
+          <div class="micro-label">${t('radar.critical')}</div>
           <div class="bento-val mono" style="color:${criticalCount > 0 ? '#f87171' : '#34d399'};">${criticalCount}</div>
-          <div class="bento-sub">Immediate renewal required</div>
+          <div class="bento-sub">${t('radar.criticalSub')}</div>
         </div>
         <div class="bento-tile">
-          <div class="micro-label">RUNWAY &lt; 1 YEAR</div>
+          <div class="micro-label">${t('radar.underYear')}</div>
           <div class="bento-val mono" style="color:#e5c07b;">${underYear}</div>
-          <div class="bento-sub">Eligible for 10Y free lock</div>
+          <div class="bento-sub">${t('radar.underYearSub')}</div>
         </div>
         <div class="bento-tile">
-          <div class="micro-label">MULTI-CHAIN MIRRORS</div>
+          <div class="micro-label">${t('radar.mirrors')}</div>
           <div class="bento-val mono" style="color:#7dd3fc;">0 / ${singleChainSites}</div>
-          <div class="bento-sub">100% single-chain exposure</div>
+          <div class="bento-sub">${t('radar.mirrorsSub')}</div>
         </div>
       </div>
     </section>
@@ -657,12 +669,9 @@ function renderRadarView() {
     ${promoOpen ? `
       <div class="promo-strip">
         <div class="promo-strip-text">
-          <strong>◆ PROTOCOL LOCK WINDOW OPEN:</strong> <code>DomainBinding.monthlyFee()</code> is currently <strong>0</strong> on
-          ${bnb?.isPromoFree ? 'BNB Smart Chain' : ''}${bnb?.isPromoFree && xl?.isPromoFree ? ' &amp; ' : ''}${xl?.isPromoFree ? 'X Layer' : ''}
-          (vs. <code>0.08 BNB/mo</code> in SPEC §3.4 and <code>0.0012 ETH/mo</code> on Base).
-          Circuit holders can execute <code>bind(..., 120)</code> today to lock <strong>10 years of runway</strong> for gas only.
+          <strong>${t('radar.promoOpen')}</strong> ${t('radar.promoBody', { chains: `${bnb?.isPromoFree ? 'BNB Smart Chain' : ''}${bnb?.isPromoFree && xl?.isPromoFree ? (getLang() === 'zh-CN' ? ' 与 ' : ' &amp; ') : ''}${xl?.isPromoFree ? 'X Layer' : ''}` })}
         </div>
-        <button class="btn btn-sm btn-gold" type="button" id="promoOpenLockBtn">ENTER LOCK VAULT →</button>
+        <button class="btn btn-sm btn-gold" type="button" id="promoOpenLockBtn">${t('radar.enterVault')}</button>
       </div>
     ` : ''}
 
@@ -671,10 +680,10 @@ function renderRadarView() {
       ${NETWORK_LIST.map((net) => {
         const st = state.chains[net.key];
         const feeText = st?.ok
-          ? (st.isPromoFree ? `FREE (0 ${net.currency})` : `${st.monthlyFeeEth} ${net.currency}/mo`)
-          : 'syncing...';
+          ? (st.isPromoFree ? t('radar.feeFree', { currency: net.currency }) : t('radar.feePaid', { fee: st.monthlyFeeEth, currency: net.currency }))
+          : t('radar.feeSyncing');
         const feeSub = st?.ok
-          ? (st.isPromoFree ? `120 mo lock = $0.00 fee` : `≈ ${formatUsd(st.monthlyFeeEth * nativeUsdOf(net.key))}/mo`)
+          ? (st.isPromoFree ? t('radar.feeLockFree') : t('radar.feeUsdMo', { usd: formatUsd(st.monthlyFeeEth * nativeUsdOf(net.key)) }))
           : '—';
         return `
           <div class="card chain-card">
@@ -685,29 +694,29 @@ function renderRadarView() {
                 <span class="mono muted" style="font-size:11px;">#${net.chainId}</span>
               </div>
               <span class="pill ${st?.ok ? (st.storesVerified ? 'pill-live' : 'pill-watch') : ''}">
-                ${st?.ok ? (st.storesVerified ? 'UUPS PINNED ✓' : 'UNPINNED') : 'SYNCING'}
+                ${st?.ok ? (st.storesVerified ? t('radar.uupsPinned') : t('radar.unpinned')) : t('radar.syncing')}
               </span>
             </div>
             <div class="chain-metrics">
               <div class="metric-box">
-                <span class="metric-label">DomainBinding Fee</span>
+                <span class="metric-label">${t('radar.feeLabel')}</span>
                 <span class="metric-val mono" style="${st?.isPromoFree ? 'color:var(--emerald);' : ''}">${esc(feeText)}</span>
                 <span class="metric-sub">${esc(feeSub)}</span>
               </div>
               <div class="metric-box">
-                <span class="metric-label">Deployed CPUs</span>
+                <span class="metric-label">${t('radar.cpus')}</span>
                 <span class="metric-val mono">${st?.ok ? st.cpuCount.toLocaleString() : '—'}</span>
-                <span class="metric-sub">Block ${st?.ok ? `#${st.blockNumber.toLocaleString()}` : '—'}</span>
+                <span class="metric-sub">${st?.ok ? t('radar.block', { n: `#${st.blockNumber.toLocaleString()}` }) : '—'}</span>
               </div>
               <div class="metric-box">
-                <span class="metric-label">Live Gas Price</span>
+                <span class="metric-label">${t('radar.gas')}</span>
                 <span class="metric-val mono">${st?.ok ? `${st.gasPriceGwei.toFixed(4)} gwei` : '—'}</span>
-                <span class="metric-sub">Area ${net.area === null ? 'Home (none)' : `Code .${net.area}.`}</span>
+                <span class="metric-sub">${net.area === null ? t('radar.areaHome') : t('radar.areaCode', { area: net.area })}</span>
               </div>
               <div class="metric-box">
-                <span class="metric-label">Chain Discovery</span>
+                <span class="metric-label">${t('radar.discovery')}</span>
                 <button class="btn btn-sm" style="width:100%;margin-top:4px;" type="button" data-deepscan="${net.key}" ${state.deepScanning ? 'disabled' : ''}>
-                  ${state.deepScanning ? 'Scanning…' : `Scan Latest CPUs`}
+                  ${state.deepScanning ? t('radar.scanning') : t('radar.scanCpus')}
                 </button>
               </div>
             </div>
@@ -720,17 +729,17 @@ function renderRadarView() {
     <div class="card">
       <div class="card-head">
         <div>
-          <h2 class="card-title">Live Multichain <code>DomainBinding</code> Runway Board</h2>
+          <h2 class="card-title">${t('radar.boardTitle')}</h2>
           <div class="muted" style="font-size:12px;margin-top:2px;">
-            Sorted by urgency—every row verified live from <code>DomainBinding</code> + <code>SiteRegistry</code> RPCs.
+            ${t('radar.boardSub')}
           </div>
         </div>
         ${state.loadingRadar ? `
           <div style="min-width:190px;">
-            <div class="mono muted" style="font-size:11px;">Hydrating ${state.radarProgress.done}/${state.radarProgress.total} containers…</div>
+            <div class="mono muted" style="font-size:11px;">${t('radar.hydrating', { done: state.radarProgress.done, total: state.radarProgress.total })}</div>
             <div class="scan-progress"><div class="scan-progress-bar" style="width:${Math.round((state.radarProgress.done / Math.max(1, state.radarProgress.total)) * 100)}%"></div></div>
           </div>
-        ` : `<span class="pill pill-live">LIVE ON-CHAIN · ${filtered.length} SHOWN</span>`}
+        ` : `<span class="pill pill-live">${t('radar.liveShown', { n: filtered.length })}</span>`}
       </div>
 
       <div class="toolbar">
@@ -738,16 +747,16 @@ function renderRadarView() {
           <div class="seg-group" id="chainFilterGroup">
             ${['all', 'bnb', 'xlayer', 'base'].map((ch) => `
               <button type="button" class="seg-btn ${state.filters.chain === ch ? 'active' : ''}" data-filter-chain="${ch}">
-                ${ch === 'all' ? 'All Chains' : NETWORKS[ch].short}
+                ${ch === 'all' ? t('radar.allChains') : NETWORKS[ch].short}
               </button>
             `).join('')}
           </div>
           <div class="seg-group" id="urgencyFilterGroup">
             ${[
-              ['all', 'All'],
-              ['short', '< 1 Year'],
-              ['long', '1Y+ Locked'],
-              ['unpaid', 'Unpaid / Sync'],
+              ['all', t('radar.filterAll')],
+              ['short', t('radar.filterShort')],
+              ['long', t('radar.filterLong')],
+              ['unpaid', t('radar.filterUnpaid')],
             ].map(([val, lbl]) => `
               <button type="button" class="seg-btn ${state.filters.urgency === val ? 'active' : ''}" data-filter-urgency="${val}">${lbl}</button>
             `).join('')}
@@ -756,14 +765,14 @@ function renderRadarView() {
 
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <button type="button" class="btn btn-sm ${state.filters.holderOnly ? 'btn-gold' : ''}" id="toggleHolderFinderBtn">
-            ◆ ${state.filters.holderOnly ? `HOLDER: ${shortAddr(state.filters.holderOnly)} ✕` : 'MY WALLET VAULTS'}
+            ◆ ${state.filters.holderOnly ? t('radar.holderActive', { addr: shortAddr(state.filters.holderOnly) }) : t('radar.myVaults')}
           </button>
-          <input type="text" class="input" id="radarFilterSearch" style="width:185px;height:32px;font-size:12.5px;" placeholder="Filter name or 0x..." value="${esc(state.filters.search)}" />
+          <input type="text" class="input" id="radarFilterSearch" style="width:185px;height:32px;font-size:12.5px;" placeholder="${esc(t('radar.filterPlaceholder'))}" value="${esc(state.filters.search)}" />
           <select class="select select-inline" id="radarSortSelect">
-            <option value="shortest" ${state.filters.sort === 'shortest' ? 'selected' : ''}>Sort: Shortest Runway</option>
-            <option value="files" ${state.filters.sort === 'files' ? 'selected' : ''}>Sort: Most Files</option>
-            <option value="bytes" ${state.filters.sort === 'bytes' ? 'selected' : ''}>Sort: Largest Bundle</option>
-            <option value="treasury" ${state.filters.sort === 'treasury' ? 'selected' : ''}>Sort: Highest Treasury</option>
+            <option value="shortest" ${state.filters.sort === 'shortest' ? 'selected' : ''}>${t('radar.sortShortest')}</option>
+            <option value="files" ${state.filters.sort === 'files' ? 'selected' : ''}>${t('radar.sortFiles')}</option>
+            <option value="bytes" ${state.filters.sort === 'bytes' ? 'selected' : ''}>${t('radar.sortBytes')}</option>
+            <option value="treasury" ${state.filters.sort === 'treasury' ? 'selected' : ''}>${t('radar.sortTreasury')}</option>
           </select>
         </div>
       </div>
@@ -771,15 +780,15 @@ function renderRadarView() {
       ${state.holderDrawerOpen ? `
         <div class="audit-box" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <div style="flex:1;min-width:240px;">
-            <div class="micro-label" style="color:var(--champagne);">◆ 3-CHAIN WALLET CONTAINER AUTO-FINDER</div>
-            <div class="muted" style="font-size:12px;margin-top:2px;">Scans BNB, X Layer &amp; Base processors for Circuit NFTs &amp; <code>.tape</code> vaults held by your connected wallet or any <code>0x</code> address.</div>
+            <div class="micro-label" style="color:var(--champagne);">${t('radar.finderTitle')}</div>
+            <div class="muted" style="font-size:12px;margin-top:2px;">${t('radar.finderDesc')}</div>
           </div>
           <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
-            <input type="text" class="input mono" id="holderScanAddrInput" style="width:280px;height:32px;font-size:12px;" placeholder="0x holder wallet address..." value="${esc(state.holderScanInput || getWalletState().address || '')}" />
+            <input type="text" class="input mono" id="holderScanAddrInput" style="width:280px;height:32px;font-size:12px;" placeholder="${esc(t('radar.holderPlaceholder'))}" value="${esc(state.holderScanInput || getWalletState().address || '')}" />
             <button type="button" class="btn btn-sm btn-primary" id="runHolderScanBtn" ${state.holderScanning ? 'disabled' : ''}>
-              ${state.holderScanning ? 'Scanning 3 Chains…' : 'Find Vaults'}
+              ${state.holderScanning ? t('radar.scanning3') : t('radar.findVaults')}
             </button>
-            <button type="button" class="chip" id="demoHolderScanBtn" title="Scan TapeOut deployer 0x571d…aF15">Demo: 0x571d…aF15</button>
+            <button type="button" class="chip" id="demoHolderScanBtn" title="${esc(t('radar.demoScanTitle'))}">${t('radar.demoScan')}</button>
           </div>
         </div>
       ` : ''}
@@ -788,17 +797,17 @@ function renderRadarView() {
         <table>
           <thead>
             <tr>
-              <th>Container / .tape URI</th>
-              <th>Status</th>
-              <th>Lease Runway &amp; Expiry (UTC)</th>
-              <th>SiteRegistry Bundle</th>
-              <th>ERC-6551 Treasury</th>
-              <th style="text-align:right;">Actions</th>
+              <th>${t('radar.thContainer')}</th>
+              <th>${t('radar.thStatus')}</th>
+              <th>${t('radar.thRunway')}</th>
+              <th>${t('radar.thBundle')}</th>
+              <th>${t('radar.thTreasury')}</th>
+              <th style="text-align:right;">${t('radar.thActions')}</th>
             </tr>
           </thead>
           <tbody>
             ${filtered.length === 0 ? `
-              <tr><td colspan="6" class="empty-state">${state.loadingRadar ? 'Querying BNB Smart Chain, X Layer & Base RPCs...' : 'No containers match your current filter. Use the top search bar or click "Scan Latest CPUs" above.'}</td></tr>
+              <tr><td colspan="6" class="empty-state">${state.loadingRadar ? t('radar.emptyLoading') : t('radar.emptyFilter')}</td></tr>
             ` : filtered.map((c) => {
               const barClass = c.status === 'critical' ? 'critical' : c.status === 'watch' ? 'watch' : c.isLive ? 'live' : 'unpaid';
               const watched = isWatched(c.canonicalName);
@@ -809,7 +818,7 @@ function renderRadarView() {
                       <span class="chain-dot ${c.chain}" title="${esc(c.chainName)}"></span>
                       <button type="button" class="uri-link mono" data-action-inspect="${esc(c.canonicalName)}">${esc(c.canonicalName)}</button>
                       ${c.hasTapeApiManifest ? `<span class="pill pill-cobalt" style="padding:1px 5px;font-size:9.5px;">TAP-11</span>` : ''}
-                      ${c.operatorActive ? `<span class="pill ${c.operatorStaleOwnerRisk ? 'pill-critical' : 'pill-watch'}" style="padding:1px 5px;font-size:9.5px;" title="Delegated SiteRegistry operator active">${c.operatorStaleOwnerRisk ? 'STALE OP!' : 'OP ACTIVE'}</span>` : ''}
+                      ${c.operatorActive ? `<span class="pill ${c.operatorStaleOwnerRisk ? 'pill-critical' : 'pill-watch'}" style="padding:1px 5px;font-size:9.5px;" title="${esc(t('radar.opTitle'))}">${c.operatorStaleOwnerRisk ? t('radar.opStale') : t('radar.opActive')}</span>` : ''}
                     </div>
                     <div class="muted" style="font-size:11.5px;margin-top:2px;">
                       ${esc(c.label)} · <span class="mono">${shortAddr(c.container)}</span>
@@ -824,8 +833,8 @@ function renderRadarView() {
                     <div class="runway-bar"><div class="runway-fill ${barClass}" style="width:${runwayBarPct(c.runwayDays)}%"></div></div>
                   </td>
                   <td>
-                    <div class="mono" style="font-weight:650;">${c.status === 'syncing' ? '…' : `${c.pathCount} file${c.pathCount === 1 ? '' : 's'}`}</div>
-                    <div class="muted mono" style="font-size:11.5px;">${c.totalBytes > 0 ? `${formatBytes(c.totalBytes)} · ${c.totalChunks} ch` : (c.pathCount > 0 ? 'verified on-chain' : '0 B')}</div>
+                    <div class="mono" style="font-weight:650;">${c.status === 'syncing' ? '…' : fileCountLabel(c.pathCount)}</div>
+                    <div class="muted mono" style="font-size:11.5px;">${c.totalBytes > 0 ? `${formatBytes(c.totalBytes)} · ${t('unit.ch', { n: c.totalChunks })}` : (c.pathCount > 0 ? t('radar.verifiedOnChain') : '0 B')}</div>
                   </td>
                   <td>
                     <div class="mono" style="font-weight:650;">${formatNative(c.nativeBalanceEth, c.currency)}</div>
@@ -833,9 +842,9 @@ function renderRadarView() {
                   </td>
                   <td>
                     <div class="row-actions">
-                      <button type="button" class="btn btn-sm btn-primary" data-action-inspect="${esc(c.canonicalName)}">Renew</button>
-                      ${c.pathCount > 0 ? `<button type="button" class="btn btn-sm" data-action-mirror="${esc(c.canonicalName)}">Mirror</button>` : ''}
-                      <button type="button" class="btn btn-sm" data-action-watch="${esc(c.canonicalName)}" data-watch-note="${esc(c.label)}" title="${watched ? 'Remove from Watchlist' : 'Add to Watchlist'}">
+                      <button type="button" class="btn btn-sm btn-primary" data-action-inspect="${esc(c.canonicalName)}">${t('radar.renew')}</button>
+                      ${c.pathCount > 0 ? `<button type="button" class="btn btn-sm" data-action-mirror="${esc(c.canonicalName)}">${t('radar.mirror')}</button>` : ''}
+                      <button type="button" class="btn btn-sm" data-action-watch="${esc(c.canonicalName)}" data-watch-note="${esc(c.label)}" title="${watched ? t('radar.unwatch') : t('radar.watch')}">
                         ${watched ? '★' : '☆'}
                       </button>
                     </div>
@@ -859,9 +868,9 @@ function renderRenewView() {
   if (state.inspectLoading) {
     return `
       <div class="card empty-state">
-        <div class="micro-label">QUERYING ON-CHAIN CONTRACTS</div>
-        <h3 style="margin:8px 0 4px;">Resolving Container, DomainBinding &amp; SiteRegistry…</h3>
-        <p class="muted">Checking ERC-6551 opener, ownerOf, paidUntil, containerPaidUntil, and file manifest.</p>
+        <div class="micro-label">${t('renew.loadingKicker')}</div>
+        <h3 style="margin:8px 0 4px;">${t('renew.loadingTitle')}</h3>
+        <p class="muted">${t('renew.loadingDesc')}</p>
       </div>
     `;
   }
@@ -869,18 +878,18 @@ function renderRenewView() {
   if (!c) {
     return `
       <div class="card">
-        <h2 class="card-title">Renew &amp; 10-Year Lock Desk</h2>
-        <p class="muted">Enter any <code>.tape</code> domain or ERC-6551 container address to inspect its live lease state, verify legacy sync status, and generate or execute a <code>DomainBinding.bind()</code> renewal.</p>
+        <h2 class="card-title">${t('renew.deskTitle')}</h2>
+        <p class="muted">${t('renew.deskDesc')}</p>
         <div style="display:flex;gap:10px;max-width:560px;margin-top:12px;">
-          <input type="text" class="input mono" id="renewLookupInput" placeholder="e.g. 4246.0.tape, 1.2.501.tape, 1.3.1.tape, #4246@0, or 0x..." value="4246.0.tape" />
-          <button type="button" class="btn btn-primary" id="renewLookupBtn">Inspect Live</button>
+          <input type="text" class="input mono" id="renewLookupInput" placeholder="${esc(t('renew.lookupPlaceholder'))}" value="4246.0.tape" />
+          <button type="button" class="btn btn-primary" id="renewLookupBtn">${t('renew.inspectLive')}</button>
         </div>
         ${state.inspectError ? `<p style="color:var(--crimson);margin-top:10px;font-size:12.5px;">${esc(state.inspectError)}</p>` : ''}
         <div class="quick-chips" style="margin-top:14px;">
-          <button type="button" class="chip" data-inspect="4246.0.tape">4246.0.tape (Tapekit)</button>
-          <button type="button" class="chip" data-inspect="1.1498.tape">1.1498.tape (Critical &lt;9d)</button>
-          <button type="button" class="chip" data-inspect="1.2.501.tape">1.2.501.tape (Krisis · X Layer)</button>
-          <button type="button" class="chip" data-inspect="1.3.1.tape">1.3.1.tape (Base)</button>
+          <button type="button" class="chip" data-inspect="4246.0.tape">${t('renew.chipTapekit')}</button>
+          <button type="button" class="chip" data-inspect="1.1498.tape">${t('renew.chipCritical')}</button>
+          <button type="button" class="chip" data-inspect="1.2.501.tape">${t('renew.chipKrisis')}</button>
+          <button type="button" class="chip" data-inspect="1.3.1.tape">${t('renew.chipBase')}</button>
         </div>
       </div>
     `;
@@ -918,18 +927,18 @@ function renderRenewView() {
             <h2 class="card-title mono" style="font-size:19px;">${esc(c.uri)}</h2>
             ${statusPillHtml(c)}
             <span class="pill">${esc(c.chainName)}</span>
-            ${c.hasTapeApiManifest ? `<span class="pill pill-cobalt">TAP-11 Manifest Found</span>` : ''}
+            ${c.hasTapeApiManifest ? `<span class="pill pill-cobalt">${t('renew.tap11Found')}</span>` : ''}
           </div>
           <div class="muted" style="font-size:12.5px;margin-top:4px;">
             ${esc(c.label)} · CPU #${esc(c.cpu)} · Token #${esc(c.tokenId)}
           </div>
         </div>
         <div style="display:flex;gap:7px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm" id="openProofCardBtn">Proof Card PNG</button>
-          <button type="button" class="btn btn-sm" id="downloadIcsBtn">Calendar (.ics)</button>
-          ${c.pathCount > 0 ? `<button type="button" class="btn btn-sm" id="downloadZipBtn" ${state.backingUpZip ? 'disabled' : ''}>${state.backingUpZip ? `Packing ${esc(state.backupProgress)}…` : 'Cold Backup (.zip)'}</button>` : ''}
-          ${c.pathCount > 0 ? `<button type="button" class="btn btn-sm btn-primary" data-action-mirror="${esc(c.canonicalName)}">Mirror →</button>` : ''}
-          <button type="button" class="btn btn-sm" id="renewRefreshBtn" title="Re-read chain">↻</button>
+          <button type="button" class="btn btn-sm" id="openProofCardBtn">${t('renew.proofPng')}</button>
+          <button type="button" class="btn btn-sm" id="downloadIcsBtn">${t('renew.calendar')}</button>
+          ${c.pathCount > 0 ? `<button type="button" class="btn btn-sm" id="downloadZipBtn" ${state.backingUpZip ? 'disabled' : ''}>${state.backingUpZip ? t('renew.packing', { progress: esc(state.backupProgress) }) : t('renew.zip')}</button>` : ''}
+          ${c.pathCount > 0 ? `<button type="button" class="btn btn-sm btn-primary" data-action-mirror="${esc(c.canonicalName)}">${t('renew.mirror')}</button>` : ''}
+          <button type="button" class="btn btn-sm" id="renewRefreshBtn" title="${esc(t('renew.reread'))}">↻</button>
           <button type="button" class="btn btn-sm" data-action-watch="${esc(c.canonicalName)}" data-watch-note="${esc(c.label)}">
             ${isWatched(c.canonicalName) ? '★' : '☆'}
           </button>
@@ -938,35 +947,33 @@ function renderRenewView() {
 
       <div class="grid-4" style="margin-top:12px;">
         <div class="metric-box">
-          <span class="metric-label">Effective Runway</span>
+          <span class="metric-label">${t('renew.effective')}</span>
           <span class="metric-val mono" data-countdown="${c.paidUntil}">${esc(formatCountdown(c.paidUntil))}</span>
-          <span class="metric-sub">Expires ${formatUtcDate(c.paidUntil)} UTC</span>
+          <span class="metric-sub">${t('renew.expires', { date: formatUtcDate(c.paidUntil) })}</span>
         </div>
         <div class="metric-box">
-          <span class="metric-label">Name vs Container Lease</span>
-          <span class="metric-val mono">${c.nameLive ? 'Name ✓' : 'Name —'} / ${c.containerLive ? 'Cont ✓' : 'Cont —'}</span>
-          <span class="metric-sub">Cont: ${formatUtcDate(c.containerPaidUntil)}</span>
+          <span class="metric-label">${t('renew.nameVsCont')}</span>
+          <span class="metric-val mono">${c.nameLive ? t('renew.nameOk') : t('renew.nameNo')} / ${c.containerLive ? t('renew.contOk') : t('renew.contNo')}</span>
+          <span class="metric-sub">${t('renew.contDate', { date: formatUtcDate(c.containerPaidUntil) })}</span>
         </div>
         <div class="metric-box">
-          <span class="metric-label">ERC-6551 Container</span>
+          <span class="metric-label">${t('renew.container')}</span>
           <span class="metric-val mono" style="font-size:12.5px;">${shortAddr(c.container)}</span>
-          <span class="metric-sub">${c.opened ? 'Opened ✓' : 'Not Opened'} · <a href="${net.explorer}/address/${c.container}" target="_blank" rel="noopener" style="color:var(--cobalt);">Explorer ↗</a></span>
+          <span class="metric-sub">${c.opened ? t('renew.opened') : t('renew.notOpened')} · <a href="${net.explorer}/address/${c.container}" target="_blank" rel="noopener" style="color:var(--cobalt);">${t('renew.explorer')}</a></span>
         </div>
         <div class="metric-box">
-          <span class="metric-label">Circuit NFT Holder</span>
+          <span class="metric-label">${t('renew.holder')}</span>
           <span class="metric-val mono" style="font-size:12.5px;">${shortAddr(c.holder)}</span>
-          <span class="metric-sub">${isHolder ? '<strong style="color:var(--emerald);">Connected Wallet = Holder ✓</strong>' : `${formatNative(c.nativeBalanceEth, c.currency)}${c.bemBalance > 0 ? ` · ${c.bemBalance.toFixed(1)} $BEM` : ''}`}</span>
+          <span class="metric-sub">${isHolder ? `<strong style="color:var(--emerald);">${t('renew.holderMatch')}</strong>` : `${formatNative(c.nativeBalanceEth, c.currency)}${c.bemBalance > 0 ? ` · ${c.bemBalance.toFixed(1)} $BEM` : ''}`}</span>
         </div>
       </div>
 
       ${c.needsLegacySync ? `
         <div class="promo-strip" style="margin-top:14px;background:var(--amber-bg);border-color:var(--amber-border);">
           <div class="promo-strip-text">
-            <strong style="color:var(--amber);">LEGACY PAYMENT DETECTED:</strong> Name lease (<code>${formatUtcDate(c.namePaidUntil)}</code>) exceeds
-            <code>containerPaidUntil</code> (<code>${formatUtcDate(c.containerPaidUntil)}</code>). Anyone can permissionlessly call
-            <code>DomainBinding.syncContainer()</code> to upgrade container-level status!
+            <strong style="color:var(--amber);">${t('renew.legacyTitle')}</strong> ${t('renew.legacyBody', { nameDate: formatUtcDate(c.namePaidUntil), contDate: formatUtcDate(c.containerPaidUntil) })}
           </div>
-          <button type="button" class="btn btn-sm btn-amber" id="execSyncContainerBtn">Execute syncContainer()</button>
+          <button type="button" class="btn btn-sm btn-amber" id="execSyncContainerBtn">${t('renew.execSync')}</button>
         </div>
       ` : ''}
     </div>
@@ -976,20 +983,20 @@ function renderRenewView() {
       <div class="card">
         <div class="card-head">
           <div>
-            <h3 class="card-title"><code>DomainBinding.bind()</code> Renewal &amp; 10Y Lock</h3>
-            <div class="muted" style="font-size:12px;">Contract: <span class="mono">${shortAddr(net.binding)}</span> · Fee: <span class="mono">${c.monthlyFeeWei === 0n ? `FREE (0 ${c.currency})` : `${c.monthlyFeeEth} ${c.currency}/mo`}</span></div>
+            <h3 class="card-title">${t('renew.bindTitle')}</h3>
+            <div class="muted" style="font-size:12px;">${t('renew.contractFee', { addr: shortAddr(net.binding), fee: c.monthlyFeeWei === 0n ? t('radar.feeFree', { currency: c.currency }) : t('radar.feePaid', { fee: c.monthlyFeeEth, currency: c.currency }) })}</div>
           </div>
-          ${c.monthlyFeeWei === 0n ? `<span class="pill pill-live">FREE LOCK ACTIVE</span>` : `<span class="pill pill-cobalt">PAID LEASE</span>`}
+          ${c.monthlyFeeWei === 0n ? `<span class="pill pill-live">${t('renew.freeLock')}</span>` : `<span class="pill pill-cobalt">${t('renew.paidLease')}</span>`}
         </div>
 
         <div class="field">
           <label>
-            <span>Select Renewal Duration (Max allowed top-up: ${maxTopUp}m under 10Y cap)</span>
-            <span class="mono" style="color:var(--emerald);">${months} mo (${(months / 12).toFixed(1)} yrs)</span>
+            <span>${t('renew.duration', { max: maxTopUp })}</span>
+            <span class="mono" style="color:var(--emerald);">${t('unit.mo', { n: months, yrs: (months / 12).toFixed(1) })}</span>
           </label>
           <div class="month-presets" style="margin-bottom:8px;grid-template-columns:repeat(${presetValues.length},minmax(0,1fr));">
             ${presetValues.map((m) => `
-              <button type="button" class="preset-btn ${months === m ? 'active' : ''}" data-months="${m}">${m === sliderMax ? `${m}m MAX` : `${m}m`}</button>
+              <button type="button" class="preset-btn ${months === m ? 'active' : ''}" data-months="${m}">${m === sliderMax ? t('renew.maxPreset', { m }) : `${m}m`}</button>
             `).join('')}
           </div>
           <input type="range" id="renewMonthsSlider" min="1" max="${sliderMax}" value="${months}" />
@@ -997,36 +1004,36 @@ function renderRenewView() {
 
         <div class="grid-2" style="margin-bottom:12px;">
           <div class="metric-box">
-            <span class="metric-label">Required msg.value</span>
+            <span class="metric-label">${t('renew.msgValue')}</span>
             <span class="metric-val mono">${formatNative(valueEth, c.currency)}</span>
-            <span class="metric-sub">${c.monthlyFeeWei === 0n ? '$0.00 protocol fee (+ gas only)' : `≈ ${formatUsd(valueUsd)}`}</span>
+            <span class="metric-sub">${c.monthlyFeeWei === 0n ? t('renew.zeroFeeGas') : t('renew.approxUsd', { usd: formatUsd(valueUsd) })}</span>
           </div>
           <div class="metric-box">
-            <span class="metric-label">Projected New Expiry</span>
+            <span class="metric-label">${t('renew.projected')}</span>
             <span class="metric-val mono" style="color:var(--emerald);">${formatUtcDate(projectedUntil)}</span>
-            <span class="metric-sub">SPEC §3.4 cap: max 10y ahead</span>
+            <span class="metric-sub">${t('renew.capNote')}</span>
           </div>
         </div>
 
         <div class="field">
           <label>
-            <span>Encoded Calldata (<code>bind(string,address,uint256)</code>)</span>
-            <button type="button" class="chip" id="copyBindCalldataBtn">Copy Calldata</button>
+            <span>${t('renew.calldata')}</span>
+            <button type="button" class="chip" id="copyBindCalldataBtn">${t('renew.copyCalldata')}</button>
           </label>
           <div class="calldata-box">${esc(calldata)}</div>
         </div>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
-          <button type="button" class="btn" id="simBindBtn">0-Gas Simulate (eth_call)</button>
+          <button type="button" class="btn" id="simBindBtn">${t('renew.simulate')}</button>
           <button type="button" class="btn btn-emerald" id="execBindBtn">
-            ${wallet.connected ? `Sign &amp; Lock ${months}m on ${net.short}` : 'Connect Wallet &amp; Sign'}
+            ${wallet.connected ? t('renew.signLock', { months, chain: net.short }) : t('renew.connectSign')}
           </button>
-          <button type="button" class="btn" id="copySyncCalldataBtn" title="Copy permissionless syncContainer() calldata">Copy syncContainer</button>
+          <button type="button" class="btn" id="copySyncCalldataBtn" title="${esc(t('renew.copySyncTitle'))}">${t('renew.copySync')}</button>
         </div>
 
         ${state.simResult ? `
           <div class="metric-box" style="margin-top:12px;border-color:${state.simResult.ok ? 'var(--emerald-border)' : 'var(--crimson-border)'};background:${state.simResult.ok ? 'var(--emerald-bg)' : 'var(--crimson-bg)'};">
-            <span class="metric-label">${state.simResult.ok ? '✓ SIMULATION PASSED (0 GAS)' : '✕ SIMULATION REVERTED'}</span>
+            <span class="metric-label">${state.simResult.ok ? t('renew.simPass') : t('renew.simFail')}</span>
             <span class="mono" style="font-size:12px;display:block;margin-top:3px;">${esc(state.simResult.message)}</span>
           </div>
         ` : ''}
@@ -1036,51 +1043,51 @@ function renderRenewView() {
       <div class="card">
         <div class="card-head">
           <div>
-            <h3 class="card-title">Live Operator Security Audit &amp; <code>setOperator</code></h3>
-            <div class="muted" style="font-size:12px;">Audits deployed <code>operatorOf()</code>, <code>operatorUntil()</code> &amp; <code>operatorSetBy()</code> on <code>SiteRegistry</code>.</div>
+            <h3 class="card-title">${t('renew.opTitle')}</h3>
+            <div class="muted" style="font-size:12px;">${t('renew.opDesc')}</div>
           </div>
           <span class="pill ${c.operatorStaleOwnerRisk ? 'pill-critical' : c.operatorActive ? 'pill-watch' : 'pill-live'}">
-            ${c.operatorStaleOwnerRisk ? 'STALE OP RISK' : c.operatorActive ? 'OP ACTIVE' : 'CLEAN ✓'}
+            ${c.operatorStaleOwnerRisk ? t('renew.staleRisk') : c.operatorActive ? t('radar.opActive') : t('renew.clean')}
           </span>
         </div>
 
         <div class="audit-box ${c.operatorStaleOwnerRisk ? 'danger' : c.operatorActive ? 'warn' : 'clean'}">
           ${c.operatorActive ? `
             <div style="font-weight:700;font-size:13px;color:${c.operatorStaleOwnerRisk ? 'var(--crimson)' : 'var(--amber)'};">
-              ${c.operatorStaleOwnerRisk ? '⚠ CRITICAL: Previous Owner Delegated Operator Still Active!' : '⚠ Active Delegated Operator Detected'}
+              ${c.operatorStaleOwnerRisk ? t('renew.staleWarn') : t('renew.opDetected')}
             </div>
             <div class="mono" style="font-size:12px;margin-top:5px;">
-              Operator: ${esc(c.operatorAddress)}<br/>
-              Set By: ${shortAddr(c.operatorSetBy)} · Expires: ${formatUtcDate(c.operatorUntil)} UTC
+              ${t('renew.operator', { addr: esc(c.operatorAddress) })}<br/>
+              ${t('renew.setBy', { addr: shortAddr(c.operatorSetBy), date: formatUtcDate(c.operatorUntil) })}
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
-              <button type="button" class="btn btn-sm btn-amber" id="execRevokeOpBtn">1-Click Emergency Revoke</button>
-              <button type="button" class="btn btn-sm" id="simRevokeOpBtn">0-Gas Simulate Revoke</button>
-              <button type="button" class="btn btn-sm" id="copyRevokeOpBtn">Copy Revoke Calldata</button>
+              <button type="button" class="btn btn-sm btn-amber" id="execRevokeOpBtn">${t('renew.revoke')}</button>
+              <button type="button" class="btn btn-sm" id="simRevokeOpBtn">${t('renew.simRevoke')}</button>
+              <button type="button" class="btn btn-sm" id="copyRevokeOpBtn">${t('renew.copyRevoke')}</button>
             </div>
             ${state.revokeSimResult ? `<div class="mono" style="font-size:11.5px;margin-top:8px;">${esc(state.revokeSimResult)}</div>` : ''}
           ` : `
-            <div style="font-weight:700;font-size:13px;color:var(--emerald);">✓ No Active Delegated Operator</div>
+            <div style="font-weight:700;font-size:13px;color:var(--emerald);">${t('renew.noOp')}</div>
             <div class="muted" style="font-size:12px;margin-top:3px;">
-              Only the Circuit NFT holder (<span class="mono">${shortAddr(c.holder)}</span>) can publish or mutate files in <code>SiteRegistry</code>.
-              ${c.operatorAddress ? ` (Historical operator <span class="mono">${shortAddr(c.operatorAddress)}</span> expired ${formatUtcDate(c.operatorUntil)}.)` : ''}
+              ${t('renew.noOpDesc', { holder: shortAddr(c.holder) })}
+              ${c.operatorAddress ? t('renew.histOp', { addr: shortAddr(c.operatorAddress), date: formatUtcDate(c.operatorUntil) }) : ''}
             </div>
           `}
         </div>
 
         <div class="field">
-          <label><span>Delegate New Operator Wallet (0x…)</span></label>
-          <input type="text" class="input mono" id="operatorAddrInput" placeholder="0x... (CI deployer or keeper wallet)" value="${esc(state.operatorAddr)}" />
+          <label><span>${t('renew.delegateLabel')}</span></label>
+          <input type="text" class="input mono" id="operatorAddrInput" placeholder="${esc(t('renew.delegatePlaceholder'))}" value="${esc(state.operatorAddr)}" />
         </div>
 
         <div class="field">
           <label>
-            <span>Authorization TTL (Max 30d per on-chain <code>OPERATOR_TTL_MAX</code>)</span>
-            <span class="mono">${clampedOpDays} day${clampedOpDays === 1 ? '' : 's'} (${opTtlSec.toLocaleString()}s)</span>
+            <span>${t('renew.ttlLabel')}</span>
+            <span class="mono">${t(clampedOpDays === 1 ? 'unit.day' : 'unit.days', { n: clampedOpDays })} (${opTtlSec.toLocaleString()}s)</span>
           </label>
           <div class="month-presets" style="grid-template-columns:repeat(4,1fr);">
             ${[1, 3, 7, 30].map((d) => `
-              <button type="button" class="preset-btn ${clampedOpDays === d ? 'active' : ''}" data-op-days="${d}">${d === 30 ? '30d MAX' : `${d}d`}</button>
+              <button type="button" class="preset-btn ${clampedOpDays === d ? 'active' : ''}" data-op-days="${d}">${d === 30 ? t('renew.ttlMax') : `${d}d`}</button>
             `).join('')}
           </div>
         </div>
@@ -1089,18 +1096,18 @@ function renderRenewView() {
           <div class="field">
             <label>
               <span><code>setOperator(container, op, ttl)</code></span>
-              <button type="button" class="chip" id="copyOpCalldataBtn">Copy</button>
+              <button type="button" class="chip" id="copyOpCalldataBtn">${t('renew.copy')}</button>
             </label>
             <div class="calldata-box">${esc(opCalldata)}</div>
           </div>
-          <button type="button" class="btn btn-primary" id="execSetOpBtn">Authorize Operator via Wallet</button>
-        ` : `<p class="muted" style="font-size:12px;">Enter a valid 42-character <code>0x</code> address above to encode <code>SiteRegistry.setOperator()</code>.</p>`}
+          <button type="button" class="btn btn-primary" id="execSetOpBtn">${t('renew.authorizeOp')}</button>
+        ` : `<p class="muted" style="font-size:12px;">${t('renew.needOpAddr')}</p>`}
 
         <div class="sidebar-divider" style="margin:16px 0;"></div>
-        <div class="micro-label" style="margin-bottom:6px;">INSPECT ANOTHER CONTAINER</div>
+        <div class="micro-label" style="margin-bottom:6px;">${t('renew.inspectAnother')}</div>
         <div style="display:flex;gap:8px;">
-          <input type="text" class="input mono" id="renewLookupInput" placeholder="4246.0.tape or 1.2.501.tape" />
-          <button type="button" class="btn" id="renewLookupBtn">Load</button>
+          <input type="text" class="input mono" id="renewLookupInput" placeholder="${esc(t('renew.anotherPlaceholder'))}" />
+          <button type="button" class="btn" id="renewLookupBtn">${t('renew.load')}</button>
         </div>
       </div>
     </div>
@@ -1109,23 +1116,23 @@ function renderRenewView() {
     <div class="card">
       <div class="card-head">
         <div>
-          <h3 class="card-title">On-Chain <code>SiteRegistry</code> Manifest (${c.pathCount} Files · ${formatBytes(c.totalBytes)})</h3>
-          <div class="muted" style="font-size:12px;">Fallback route: <code class="mono">${esc(c.fallbackPath || '(none)')}</code> · Click any file to fetch raw bytes &amp; locally verify WebCrypto SHA-256.</div>
+          <h3 class="card-title">${t('renew.manifestTitle', { files: fileCountLabel(c.pathCount), bytes: formatBytes(c.totalBytes) })}</h3>
+          <div class="muted" style="font-size:12px;">${t('renew.fallback', { path: esc(c.fallbackPath || t('renew.none')) })}</div>
         </div>
       </div>
       ${c.files.length === 0 ? `
-        <div class="empty-state">No files published in <code>SiteRegistry</code> for this container yet.</div>
+        <div class="empty-state">${t('renew.noFiles')}</div>
       ` : `
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Path</th>
-                <th>MIME Type</th>
-                <th>Size / Chunks</th>
-                <th>On-Chain SHA-256</th>
-                <th>Updated (UTC)</th>
-                <th style="text-align:right;">Verify</th>
+                <th>${t('renew.thPath')}</th>
+                <th>${t('renew.thMime')}</th>
+                <th>${t('renew.thSize')}</th>
+                <th>${t('renew.thSha')}</th>
+                <th>${t('renew.thUpdated')}</th>
+                <th style="text-align:right;">${t('renew.thVerify')}</th>
               </tr>
             </thead>
             <tbody>
@@ -1133,11 +1140,11 @@ function renderRenewView() {
                 <tr>
                   <td class="mono" style="font-weight:650;">${esc(f.path)}</td>
                   <td class="mono muted" style="font-size:12px;">${esc(f.contentType || '—')}</td>
-                  <td class="mono">${formatBytes(f.size)} · ${f.chunkCount} ch</td>
+                  <td class="mono">${formatBytes(f.size)} · ${t('unit.ch', { n: f.chunkCount })}</td>
                   <td class="mono muted" style="font-size:12px;">${esc(f.sha256.slice(0, 14))}…${esc(f.sha256.slice(-6))}</td>
                   <td class="mono muted" style="font-size:12px;">${formatUtcDate(f.updatedAt)}</td>
                   <td style="text-align:right;">
-                    <button type="button" class="btn btn-sm" data-read-file-idx="${idx}">Read &amp; Verify</button>
+                    <button type="button" class="btn btn-sm" data-read-file-idx="${idx}">${t('renew.readVerify')}</button>
                   </td>
                 </tr>
               `).join('')}
@@ -1174,7 +1181,7 @@ async function loadMirrorComparison() {
       state.mirror.targetSnap = null;
     }
   } catch (err) {
-    state.mirror.error = err.message || 'Mirror load failed';
+    state.mirror.error = err.message || t('err.mirrorLoad');
     toast(state.mirror.error, 'error');
   } finally {
     state.mirror.loading = false;
@@ -1185,8 +1192,8 @@ async function loadMirrorComparison() {
 async function executeMirrorQueue() {
   const src = state.mirror.sourceSnap;
   const dst = state.mirror.targetSnap;
-  if (!src || !src.files.length) return toast('Load a source site with files first', 'warn');
-  if (!dst) return toast('Enter & load your destination container (you must own it on the target chain) first', 'warn');
+  if (!src || !src.files.length) return toast(t('toast.mirrorNeedSource'), 'warn');
+  if (!dst) return toast(t('toast.mirrorNeedDest'), 'warn');
 
   state.mirror.executing = true;
   state.mirror.mirrorLog = [];
@@ -1201,18 +1208,18 @@ async function executeMirrorQueue() {
     const diff = state.mirror.diff || diffContainerManifests(src, dst);
     const toSync = diff.rows.filter((r) => r.state === 'missing' || r.state === 'drifted').map((r) => r.source);
     if (!toSync.length && diff.summary.fallbackMatch) {
-      log('✓ Target container is already 100% byte-identical (SHA-256 matched). No transactions needed.');
+      log(t('mirror.logIdentical'));
       return;
     }
 
     const destNet = NETWORKS[dst.chain];
-    log(`Preparing to mirror ${toSync.length} file(s) from ${src.uri} (${src.chainName}) → ${dst.uri} (${dst.chainName})...`);
+    log(t('mirror.logPrepare', { n: toSync.length, src: src.uri, srcChain: src.chainName, dst: dst.uri, dstChain: dst.chainName }));
 
     for (const fileEntry of toSync) {
-      log(`Reading & SHA-256 verifying ${fileEntry.path} (${formatBytes(fileEntry.size)}) from ${src.chainName}...`);
+      log(t('mirror.logReading', { path: fileEntry.path, size: formatBytes(fileEntry.size), chain: src.chainName }));
       const { bytes, actualSha, verified } = await readVerifiedFile(src.chain, src.container, fileEntry);
-      if (!verified) throw new Error(`Aborted: SHA-256 verification failed on source file ${fileEntry.path}`);
-      log(`✓ Verified ${fileEntry.path} (${actualSha.slice(0, 14)}…) — splitting into <=24 KB chunks...`);
+      if (!verified) throw new Error(t('err.shaAbort', { path: fileEntry.path }));
+      log(t('mirror.logVerified', { path: fileEntry.path, sha: actualSha.slice(0, 14) }));
 
       const totalChunks = Math.max(1, Math.ceil(bytes.length / CHUNK_MAX_BYTES));
       for (let ci = 0; ci < totalChunks; ci++) {
@@ -1220,23 +1227,23 @@ async function executeMirrorQueue() {
         const data = ci === 0
           ? buildPutFileCalldata(dst.container, fileEntry.path, fileEntry.contentType, actualSha, slice)
           : buildAppendChunkCalldata(dst.container, fileEntry.path, ci, slice);
-        log(`Signing tx [${ci + 1}/${totalChunks}] for ${fileEntry.path} on ${destNet.name}...`);
+        log(t('mirror.logSigning', { i: ci + 1, total: totalChunks, path: fileEntry.path, chain: destNet.name }));
         const { txHash } = await sendWalletTx(dst.chain, { to: destNet.registry, data, valueWei: 0n });
-        log(`✓ Broadcasted tx ${txHash.slice(0, 14)}…`);
+        log(t('mirror.logBroadcast', { hash: txHash.slice(0, 14) }));
       }
     }
 
     if (src.fallbackPath && src.fallbackPath !== dst.fallbackPath) {
-      log(`Setting fallback route "${src.fallbackPath}" on ${destNet.name}...`);
+      log(t('mirror.logFallback', { path: src.fallbackPath, chain: destNet.name }));
       const data = buildSetFallbackCalldata(dst.container, src.fallbackPath);
       const { txHash } = await sendWalletTx(dst.chain, { to: destNet.registry, data, valueWei: 0n });
-      log(`✓ Fallback synced: ${txHash.slice(0, 14)}…`);
+      log(t('mirror.logFallbackOk', { hash: txHash.slice(0, 14) }));
     }
 
-    toast('Cross-chain mirror transactions submitted!');
+    toast(t('toast.mirrorSubmitted'));
   } catch (err) {
-    log(`✕ Stopped: ${err.message || err}`);
-    toast(err.message || 'Mirror aborted', 'error');
+    log(t('mirror.logStopped', { msg: err.message || err }));
+    toast(err.message || t('toast.mirrorAborted'), 'error');
   } finally {
     state.mirror.executing = false;
     renderCurrentTab();
@@ -1278,12 +1285,9 @@ function renderMirrorView() {
   return `
     <section class="hero-banner">
       <div>
-        <div class="hero-kicker"><span class="dot-live" style="background:#60a5fa;box-shadow:0 0 0 3px rgba(96,165,250,.25);"></span> MULTITAPE CROSS-CHAIN FAILOVER ENGINE</div>
-        <h1 class="hero-title">Clone &amp; Verify <code>SiteRegistry</code> Apps Across BNB, X Layer &amp; Base</h1>
-        <p class="hero-desc">
-          Every live DeWEB app today exists on only one chain. Compare real-time 24 KB chunk gas costs across all 3 chains,
-          detect SHA-256 byte drift between mirrors, and clone verified bundles to a backup chain.
-        </p>
+        <div class="hero-kicker"><span class="dot-live" style="background:#60a5fa;box-shadow:0 0 0 3px rgba(96,165,250,.25);"></span> ${t('mirror.kicker')}</div>
+        <h1 class="hero-title">${t('mirror.heroTitle')}</h1>
+        <p class="hero-desc">${t('mirror.heroDesc')}</p>
       </div>
     </section>
 
@@ -1291,24 +1295,24 @@ function renderMirrorView() {
     <div class="card">
       <div class="card-head">
         <div>
-          <h2 class="card-title">Live 3-Chain Storage &amp; Gas Arbitrage Matrix</h2>
+          <h2 class="card-title">${t('mirror.matrixTitle')}</h2>
           <div class="muted" style="font-size:12px;">
-            Calculated live for <strong>${src ? esc(src.uri) : 'Sample 120 KB DeWEB App'}</strong> (${formatBytes(sampleBytes)} · ${txCount} tx${txCount === 1 ? '' : 's'} · ~${(gasUnits / 1e6).toFixed(2)}M gas).
+            ${t('mirror.matrixSub', { target: src ? esc(src.uri) : t('mirror.sampleApp'), bytes: formatBytes(sampleBytes), txs: t(txCount === 1 ? 'unit.tx' : 'unit.txs', { n: txCount }), gas: (gasUnits / 1e6).toFixed(2) })}
           </div>
         </div>
-        <span class="pill pill-cobalt">LIVE GAS PRICES</span>
+        <span class="pill pill-cobalt">${t('mirror.liveGas')}</span>
       </div>
 
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Target Chain</th>
-              <th>Live Gas Price</th>
-              <th>Est. Mirror Upload Gas</th>
-              <th>12-Month DomainBinding</th>
-              <th>Total Year-1 Cost</th>
-              <th>Ranking</th>
+              <th>${t('mirror.thChain')}</th>
+              <th>${t('mirror.thGas')}</th>
+              <th>${t('mirror.thUpload')}</th>
+              <th>${t('mirror.thLease')}</th>
+              <th>${t('mirror.thYear1')}</th>
+              <th>${t('mirror.thRank')}</th>
             </tr>
           </thead>
           <tbody>
@@ -1325,13 +1329,13 @@ function renderMirrorView() {
                 </td>
                 <td>
                   <div class="mono" style="font-weight:650;color:${row.isPromoFree ? 'var(--emerald)' : 'inherit'};">
-                    ${row.isPromoFree ? `FREE (0 ${row.net.currency})` : formatNative(row.lease12mEth, row.net.currency)}
+                    ${row.isPromoFree ? t('radar.feeFree', { currency: row.net.currency }) : formatNative(row.lease12mEth, row.net.currency)}
                   </div>
                   <div class="muted mono" style="font-size:11.5px;">${formatUsd(row.lease12mUsd)}</div>
                 </td>
                 <td class="mono" style="font-weight:750;">${formatUsd(row.totalYear1Usd)}</td>
                 <td>
-                  ${idx === 0 ? `<span class="pill pill-live">★ CHEAPEST NOW</span>` : `<span class="pill">#${idx + 1}</span>`}
+                  ${idx === 0 ? `<span class="pill pill-live">${t('mirror.cheapest')}</span>` : `<span class="pill">#${idx + 1}</span>`}
                 </td>
               </tr>
             `).join('')}
@@ -1343,26 +1347,26 @@ function renderMirrorView() {
     <!-- Cross-Chain Comparator & Mirror Workbench -->
     <div class="card">
       <div class="card-head">
-        <h3 class="card-title">Cross-Chain Manifest Diff &amp; Guided Cloner</h3>
+        <h3 class="card-title">${t('mirror.workbench')}</h3>
       </div>
 
       <div class="grid-2">
         <div class="field">
-          <label><span>Source Live Container (SPEC §2 Canonical Name)</span></label>
-          <input type="text" class="input mono" id="mirrorSourceInput" placeholder="e.g. 4246.0.tape or 1.2.501.tape" value="${esc(m.sourceQuery)}" />
+          <label><span>${t('mirror.sourceLabel')}</span></label>
+          <input type="text" class="input mono" id="mirrorSourceInput" placeholder="${esc(t('mirror.sourcePlaceholder'))}" value="${esc(m.sourceQuery)}" />
         </div>
         <div class="field">
-          <label><span>Destination Mirror Container (Optional — for SHA-256 Diff &amp; Sync)</span></label>
-          <input type="text" class="input mono" id="mirrorTargetInput" placeholder="e.g. 1.2.0.tape or 1.3.1.tape" value="${esc(m.targetQuery)}" />
+          <label><span>${t('mirror.destLabel')}</span></label>
+          <input type="text" class="input mono" id="mirrorTargetInput" placeholder="${esc(t('mirror.destPlaceholder'))}" value="${esc(m.targetQuery)}" />
         </div>
       </div>
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <button type="button" class="btn btn-primary" id="mirrorLoadBtn" ${m.loading ? 'disabled' : ''}>
-          ${m.loading ? 'Reading On-Chain Manifests…' : 'Compare &amp; Estimate Mirror'}
+          ${m.loading ? t('mirror.reading') : t('mirror.compare')}
         </button>
-        <button type="button" class="chip" data-mirror-preset="4246.0.tape|1.2.0.tape">Demo: BNB 4246.0.tape → X Layer 1.2.0.tape</button>
-        <button type="button" class="chip" data-mirror-preset="1.2.501.tape|1.3.1.tape">Demo: X Layer 1.2.501.tape → Base 1.3.1.tape</button>
+        <button type="button" class="chip" data-mirror-preset="4246.0.tape|1.2.0.tape">${t('mirror.demoBnb')}</button>
+        <button type="button" class="chip" data-mirror-preset="1.2.501.tape|1.3.1.tape">${t('mirror.demoXl')}</button>
       </div>
 
       ${m.error ? `<p style="color:var(--crimson);font-size:12.5px;margin-top:10px;">${esc(m.error)}</p>` : ''}
@@ -1370,33 +1374,33 @@ function renderMirrorView() {
       ${src ? `
         <div class="grid-2" style="margin-top:16px;">
           <div class="metric-box">
-            <span class="metric-label">SOURCE (${esc(src.chainName.toUpperCase())})</span>
+            <span class="metric-label">${t('mirror.source', { chain: esc(src.chainName.toUpperCase()) })}</span>
             <span class="metric-val mono">${esc(src.uri)}</span>
-            <span class="metric-sub">${src.pathCount} files · ${formatBytes(src.totalBytes)} · ${src.totalChunks} chunks · fallback: <code>${esc(src.fallbackPath || 'none')}</code></span>
+            <span class="metric-sub">${t('mirror.sourceSub', { files: fileCountLabel(src.pathCount), bytes: formatBytes(src.totalBytes), chunks: chunkCountLabel(src.totalChunks), path: esc(src.fallbackPath || t('mirror.none')) })}</span>
           </div>
           <div class="metric-box">
-            <span class="metric-label">TARGET MIRROR ${dst ? `(${esc(dst.chainName.toUpperCase())})` : '(NOT SPECIFIED)'}</span>
-            <span class="metric-val mono">${dst ? esc(dst.uri) : 'Ready for target container'}</span>
-            <span class="metric-sub">${dst ? `${dst.pathCount} files · ${formatBytes(dst.totalBytes)} · ${dst.isLive ? 'Lease Live ✓' : 'Lease Unpaid'}` : 'Enter a destination container you own to compare SHA-256 hashes & push chunks.'}</span>
+            <span class="metric-label">${t('mirror.target', { chain: dst ? `(${esc(dst.chainName.toUpperCase())})` : t('mirror.targetNone') })}</span>
+            <span class="metric-val mono">${dst ? esc(dst.uri) : t('mirror.readyTarget')}</span>
+            <span class="metric-sub">${dst ? t('mirror.targetSub', { files: fileCountLabel(dst.pathCount), bytes: formatBytes(dst.totalBytes), lease: dst.isLive ? t('mirror.leaseLive') : t('mirror.leaseUnpaid') }) : t('mirror.needDest')}</span>
           </div>
         </div>
 
         ${m.diff ? `
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;">
-            <span class="pill pill-live">Matched: ${m.diff.summary.matched}</span>
-            <span class="pill pill-watch">Missing on Target: ${m.diff.summary.missing}</span>
-            <span class="pill pill-critical">SHA-256 Drifted: ${m.diff.summary.drifted}</span>
-            <span class="pill pill-cobalt">Extra on Target: ${m.diff.summary.extra}</span>
-            <span class="pill">${m.diff.summary.fallbackMatch ? 'Fallback Matched ✓' : 'Fallback Differs'}</span>
+            <span class="pill pill-live">${t('mirror.matched', { n: m.diff.summary.matched })}</span>
+            <span class="pill pill-watch">${t('mirror.missing', { n: m.diff.summary.missing })}</span>
+            <span class="pill pill-critical">${t('mirror.drifted', { n: m.diff.summary.drifted })}</span>
+            <span class="pill pill-cobalt">${t('mirror.extra', { n: m.diff.summary.extra })}</span>
+            <span class="pill">${m.diff.summary.fallbackMatch ? t('mirror.fallbackMatch') : t('mirror.fallbackDiff')}</span>
           </div>
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>File Path</th>
-                  <th>Source SHA-256</th>
-                  <th>Target SHA-256</th>
-                  <th>Sync Status</th>
+                  <th>${t('mirror.thPath')}</th>
+                  <th>${t('mirror.thSrcSha')}</th>
+                  <th>${t('mirror.thDstSha')}</th>
+                  <th>${t('mirror.thSync')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1405,7 +1409,7 @@ function renderMirrorView() {
                     <td class="mono" style="font-weight:650;">${esc(r.path)}</td>
                     <td class="mono muted" style="font-size:12px;">${r.source ? `${esc(r.source.sha256.slice(0, 14))}… (${formatBytes(r.source.size)})` : '—'}</td>
                     <td class="mono muted" style="font-size:12px;">${r.target ? `${esc(r.target.sha256.slice(0, 14))}… (${formatBytes(r.target.size)})` : '—'}</td>
-                    <td class="mono diff-${r.state}">${r.state.toUpperCase()}</td>
+                    <td class="mono diff-${r.state}">${t(`mirror.diff${r.state.charAt(0).toUpperCase()}${r.state.slice(1)}`)}</td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -1414,14 +1418,14 @@ function renderMirrorView() {
 
           <div style="margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
             <button type="button" class="btn btn-emerald" id="execMirrorBtn" ${m.executing ? 'disabled' : ''}>
-              ${m.executing ? 'Mirroring Chunks…' : `Sync ${m.diff.summary.missing + m.diff.summary.drifted} File(s) to ${esc(dst.chainName)} via Wallet`}
+              ${m.executing ? t('mirror.mirroring') : t('mirror.syncFiles', { n: m.diff.summary.missing + m.diff.summary.drifted, chain: esc(dst.chainName) })}
             </button>
-            <span class="muted" style="font-size:12px;">Verifies source bytes via WebCrypto SHA-256 before encoding <code>putFile</code> / <code>appendChunk</code>.</span>
+            <span class="muted" style="font-size:12px;">${t('mirror.verifyNote')}</span>
           </div>
         ` : `
           <div class="table-wrap" style="margin-top:14px;">
             <table>
-              <thead><tr><th>Source Path</th><th>Size</th><th>Chunks (&le;24KB)</th><th>Declared SHA-256</th></tr></thead>
+              <thead><tr><th>${t('mirror.thSrcPath')}</th><th>${t('mirror.thSize')}</th><th>${t('mirror.thChunks')}</th><th>${t('mirror.thDeclared')}</th></tr></thead>
               <tbody>
                 ${src.files.map((f) => `
                   <tr>
@@ -1475,18 +1479,15 @@ function renderPerpetualView() {
   return `
     <section class="hero-banner">
       <div>
-        <div class="hero-kicker"><span class="dot-live"></span> SELF-PAYING DEWEB ECONOMICS</div>
-        <h1 class="hero-title">Perpetual Website Yield &amp; 10-Year Lock Calculator</h1>
-        <p class="hero-desc">
-          Simulate how <code>$BEM</code> container reserves or PoD Mining Rigs cover on-chain <code>DomainBinding</code> renewals—powered by live
-          TAP-11 signed BNB, Chainlink Base ETH ($${state.market.ethUsd.toFixed(0)}), OKB ($${state.market.okbUsd.toFixed(2)}), and PancakeSwap v3 <code>$BEM</code> pricing.
-        </p>
+        <div class="hero-kicker"><span class="dot-live"></span> ${t('perp.kicker')}</div>
+        <h1 class="hero-title">${t('perp.heroTitle')}</h1>
+        <p class="hero-desc">${t('perp.heroDesc', { eth: state.market.ethUsd.toFixed(0), okb: state.market.okbUsd.toFixed(2) })}</p>
       </div>
       <div class="metric-box" style="background:var(--obsidian-2);border-color:var(--obsidian-border);min-width:240px;">
-        <span class="metric-label" style="color:#94a3b8;">LIVE ON-CHAIN ORACLES</span>
+        <span class="metric-label" style="color:#94a3b8;">${t('perp.oracles')}</span>
         <span class="metric-val mono" style="color:#34d399;">$BEM $${bemUsd.toFixed(2)} · BNB $${state.market.bnbUsd.toFixed(2)}</span>
         <span class="metric-sub" style="color:#94a3b8;">
-          ETH $${state.market.ethUsd.toFixed(2)} (Chainlink) · OKB $${state.market.okbUsd.toFixed(2)}
+          ${t('perp.oracleSub', { eth: state.market.ethUsd.toFixed(2), okb: state.market.okbUsd.toFixed(2) })}
         </span>
       </div>
     </section>
@@ -1494,10 +1495,10 @@ function renderPerpetualView() {
     <div class="grid-split">
       <!-- Controls -->
       <div class="card">
-        <h3 class="card-title" style="margin-bottom:14px;">Container Yield &amp; Lease Parameters</h3>
+        <h3 class="card-title" style="margin-bottom:14px;">${t('perp.params')}</h3>
 
         <div class="field">
-          <label><span>Target Chain</span></label>
+          <label><span>${t('perp.chain')}</span></label>
           <div class="seg-group" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
             ${NETWORK_LIST.map((n) => `
               <button type="button" class="seg-btn ${p.chain === n.key ? 'active' : ''}" data-perp-chain="${n.key}">${n.short}</button>
@@ -1507,41 +1508,41 @@ function renderPerpetualView() {
 
         <div class="field">
           <label>
-            <span>Fee Regime</span>
-            <span class="mono">${effectiveMonthlyNative} ${net.currency}/mo</span>
+            <span>${t('perp.regime')}</span>
+            <span class="mono">${t('radar.feePaid', { fee: effectiveMonthlyNative, currency: net.currency })}</span>
           </label>
           <div class="seg-group" style="width:100%;display:grid;grid-template-columns:1fr 1fr;">
             <button type="button" class="seg-btn ${!p.useStandardFee ? 'active' : ''}" data-perp-regime="live">
-              Live On-Chain (${liveMonthlyNative} ${net.currency})
+              ${t('perp.liveFee', { fee: liveMonthlyNative, currency: net.currency })}
             </button>
             <button type="button" class="seg-btn ${p.useStandardFee ? 'active' : ''}" data-perp-regime="standard">
-              ${net.specReferenceFeeEth !== null ? `SPEC §3.4 / Ref (${net.specReferenceFeeEth} ${net.currency})` : `What-If Fee (${refFee} ${net.currency})`}
+              ${net.specReferenceFeeEth !== null ? t('perp.specFee', { fee: net.specReferenceFeeEth, currency: net.currency }) : t('perp.whatIf', { fee: refFee, currency: net.currency })}
             </button>
           </div>
         </div>
 
         ${p.useStandardFee && net.specReferenceFeeEth === null ? `
           <div class="field">
-            <label><span>Hypothetical Future Monthly Fee (${net.currency}/mo — X Layer has no non-zero fee in SPEC.md)</span></label>
+            <label><span>${t('perp.customFee', { currency: net.currency })}</span></label>
             <input type="number" step="0.01" min="0" class="input mono" id="perpCustomFeeInput" value="${p.customMonthlyFee}" />
           </div>
         ` : ''}
 
         <div class="field">
           <label>
-            <span>Simulated PoD Mining Rigs</span>
-            <span class="mono">${p.rigs} rig${p.rigs === 1 ? '' : 's'}</span>
+            <span>${t('perp.rigs')}</span>
+            <span class="mono">${t(Number(p.rigs) === 1 ? 'unit.rig' : 'unit.rigs', { n: p.rigs })}</span>
           </label>
           <input type="range" id="perpRigsSlider" min="0" max="50" value="${p.rigs}" />
         </div>
 
         <div class="grid-2">
           <div class="field">
-            <label><span>User Est. Yield / Rig / Day ($BEM)</span></label>
+            <label><span>${t('perp.yield')}</span></label>
             <input type="number" step="0.01" min="0" class="input mono" id="perpYieldInput" value="${p.yieldPerRigDay}" />
           </div>
           <div class="field">
-            <label><span>Container $BEM Reserve</span></label>
+            <label><span>${t('perp.reserve')}</span></label>
             <input type="number" step="1" min="0" class="input mono" id="perpTreasuryInput" value="${p.treasuryBem}" />
           </div>
         </div>
@@ -1549,39 +1550,39 @@ function renderPerpetualView() {
 
       <!-- Outputs -->
       <div class="card">
-        <h3 class="card-title" style="margin-bottom:14px;">Perpetual Sustainability Verdict</h3>
+        <h3 class="card-title" style="margin-bottom:14px;">${t('perp.verdict')}</h3>
 
         <div class="grid-2" style="margin-bottom:12px;">
           <div class="metric-box">
-            <span class="metric-label">Monthly Renewal Burn</span>
+            <span class="metric-label">${t('perp.burn')}</span>
             <span class="metric-val mono">${formatUsd(monthlyUsd)}</span>
-            <span class="metric-sub">${formatNative(effectiveMonthlyNative, net.currency)} · ${monthlyBemNeeded.toFixed(2)} $BEM/mo</span>
+            <span class="metric-sub">${t('perp.burnSub', { native: formatNative(effectiveMonthlyNative, net.currency), bem: monthlyBemNeeded.toFixed(2) })}</span>
           </div>
           <div class="metric-box">
-            <span class="metric-label">Monthly Rig Yield</span>
+            <span class="metric-label">${t('perp.rigYield')}</span>
             <span class="metric-val mono" style="color:var(--emerald);">${formatUsd(monthlyEarnedUsd)}</span>
-            <span class="metric-sub">${monthlyBemEarned.toFixed(2)} $BEM/mo (${dailyBemEarned.toFixed(2)}/d)</span>
+            <span class="metric-sub">${t('perp.rigYieldSub', { bem: monthlyBemEarned.toFixed(2), daily: dailyBemEarned.toFixed(2) })}</span>
           </div>
           <div class="metric-box">
-            <span class="metric-label">Self-Funding Ratio</span>
+            <span class="metric-label">${t('perp.ratio')}</span>
             <span class="metric-val mono" style="color:${coverageRatio >= 1 ? 'var(--emerald)' : 'var(--amber)'};">
-              ${coverageRatio === Infinity ? '∞ (FREE)' : `${coverageRatio.toFixed(2)}x`}
+              ${coverageRatio === Infinity ? t('perp.free') : `${coverageRatio.toFixed(2)}x`}
             </span>
-            <span class="metric-sub">${coverageRatio >= 1 ? 'Perpetually self-paying ✓' : `Needs ${rigsNeededForPerpetual} rig(s) total`}</span>
+            <span class="metric-sub">${coverageRatio >= 1 ? t('perp.selfPay') : t('perp.needsRigs', { n: rigsNeededForPerpetual })}</span>
           </div>
           <div class="metric-box">
-            <span class="metric-label">Reserve-Only Runway</span>
-            <span class="metric-val mono">${treasuryMonthsCovered === Infinity ? '∞ yrs' : `${(treasuryMonthsCovered / 12).toFixed(1)} yrs`}</span>
-            <span class="metric-sub">${p.treasuryBem} $BEM (${formatUsd(treasuryUsd)})</span>
+            <span class="metric-label">${t('perp.reserveRunway')}</span>
+            <span class="metric-val mono">${treasuryMonthsCovered === Infinity ? t('perp.infYears') : t('perp.years', { n: (treasuryMonthsCovered / 12).toFixed(1) })}</span>
+            <span class="metric-sub">${t('perp.reserveSub', { bem: p.treasuryBem, usd: formatUsd(treasuryUsd) })}</span>
           </div>
         </div>
 
         <div class="promo-strip" style="margin-top:8px;">
           <div class="promo-strip-text">
-            <strong>10-Year Lock Arbitrage on ${esc(net.short)}:</strong>
+            <strong>${t('perp.arbTitle', { chain: esc(net.short) })}</strong>
             ${liveMonthlyNative === 0
-              ? `Locking 120 months while <code>monthlyFee == 0</code> saves <strong>${tenYearSavingsNative.toFixed(2)} ${net.currency} (${formatUsd(tenYearSavingsUsd)})</strong> compared to ${net.specReferenceFeeEth !== null ? `SPEC §3.4 fee (<code>${refFee} ${net.currency}/mo</code>)` : `a ${refFee} ${net.currency}/mo fee`}!`
-              : `Annual renewal budget on ${esc(net.short)} is <strong>${formatUsd(annualUsd)}/yr</strong> (${(annualUsd / Math.max(0.01, bemUsd)).toFixed(1)} $BEM/yr) — only <strong>${rigsNeededForPerpetual} rig${rigsNeededForPerpetual === 1 ? '' : 's'}</strong> keeps it alive forever.`}
+              ? t('perp.arbFree', { native: tenYearSavingsNative.toFixed(2), currency: net.currency, usd: formatUsd(tenYearSavingsUsd), ref: net.specReferenceFeeEth !== null ? t('perp.arbSpec', { fee: refFee, currency: net.currency }) : t('perp.arbWhatIf', { fee: refFee, currency: net.currency }) })
+              : t('perp.arbPaid', { chain: esc(net.short), usd: formatUsd(annualUsd), bem: (annualUsd / Math.max(0.01, bemUsd)).toFixed(1), rigs: t(rigsNeededForPerpetual === 1 ? 'unit.rig' : 'unit.rigs', { n: rigsNeededForPerpetual }) })}
           </div>
         </div>
       </div>
@@ -1615,52 +1616,52 @@ function renderAlertsView() {
       <div class="card">
         <div class="card-head">
           <div>
-            <h2 class="card-title">Guardian Runway Watchlist</h2>
-            <div class="muted" style="font-size:12px;">Track critical containers and highlight leases falling below your threshold.</div>
+            <h2 class="card-title">${t('alerts.title')}</h2>
+            <div class="muted" style="font-size:12px;">${t('alerts.sub')}</div>
           </div>
           <div style="display:flex;gap:6px;">
             <select class="select select-inline" id="alertThresholdSelect" style="min-width:130px;">
-              ${[30, 90, 180, 365].map((d) => `<option value="${d}" ${Number(state.alertThresholdDays) === d ? 'selected' : ''}>Warn &lt; ${d}d</option>`).join('')}
+              ${[30, 90, 180, 365].map((d) => `<option value="${d}" ${Number(state.alertThresholdDays) === d ? 'selected' : ''}>${t('alerts.warn', { d })}</option>`).join('')}
             </select>
-            <button type="button" class="btn btn-sm" id="exportWatchBtn">Export JSON</button>
+            <button type="button" class="btn btn-sm" id="exportWatchBtn">${t('alerts.export')}</button>
           </div>
         </div>
 
         <form id="addWatchForm" style="display:flex;gap:8px;margin-bottom:14px;">
-          <input type="text" class="input mono" id="addWatchInput" placeholder="Add .tape name (e.g. 1.1502.tape or 1.2.502.tape)" />
-          <button type="submit" class="btn btn-primary">Add</button>
+          <input type="text" class="input mono" id="addWatchInput" placeholder="${esc(t('alerts.addPlaceholder'))}" />
+          <button type="submit" class="btn btn-primary">${t('alerts.add')}</button>
         </form>
 
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Container</th>
-                <th>Runway Status</th>
-                <th style="text-align:right;">Actions</th>
+                <th>${t('alerts.thContainer')}</th>
+                <th>${t('alerts.thStatus')}</th>
+                <th style="text-align:right;">${t('alerts.thActions')}</th>
               </tr>
             </thead>
             <tbody>
-              ${rows.length === 0 ? `<tr><td colspan="3" class="empty-state">Your watchlist is empty.</td></tr>` : rows.map((r) => {
+              ${rows.length === 0 ? `<tr><td colspan="3" class="empty-state">${t('alerts.empty')}</td></tr>` : rows.map((r) => {
                 const s = r.snap;
                 const below = s && (!s.isLive || s.runwayDays < state.alertThresholdDays);
                 return `
                   <tr>
                     <td>
                       <div class="mono" style="font-weight:700;">${esc(r.name)}</div>
-                      <div class="muted" style="font-size:11.5px;">${esc(s?.label || r.note)}</div>
+                      <div class="muted" style="font-size:11.5px;">${esc(s?.label || tNote(r.note))}</div>
                     </td>
                     <td>
                       ${s ? `
                         <span class="pill ${below ? 'pill-watch' : 'pill-live'}">${esc(formatCountdown(s.paidUntil))}</span>
-                        <div class="mono muted" style="font-size:11px;margin-top:2px;">Exp ${formatUtcDate(s.paidUntil)}</div>
-                      ` : `<span class="pill">Click Inspect to hydrate</span>`}
+                        <div class="mono muted" style="font-size:11px;margin-top:2px;">${t('alerts.exp', { date: formatUtcDate(s.paidUntil) })}</div>
+                      ` : `<span class="pill">${t('alerts.hydrate')}</span>`}
                     </td>
                     <td>
                       <div class="row-actions">
-                        <button type="button" class="btn btn-sm" data-action-inspect="${esc(r.name)}">Renew</button>
-                        ${s ? `<button type="button" class="btn btn-sm" data-watch-ics="${esc(r.name)}" title="Download .ics calendar reminder">.ics</button>` : ''}
-                        <button type="button" class="btn btn-sm" data-ping-target="${esc(r.name)}">Ping</button>
+                        <button type="button" class="btn btn-sm" data-action-inspect="${esc(r.name)}">${t('radar.renew')}</button>
+                        ${s ? `<button type="button" class="btn btn-sm" data-watch-ics="${esc(r.name)}" title="${esc(t('alerts.icsTitle'))}">.ics</button>` : ''}
+                        <button type="button" class="btn btn-sm" data-ping-target="${esc(r.name)}">${t('alerts.ping')}</button>
                         <button type="button" class="btn btn-sm" data-action-watch="${esc(r.name)}">✕</button>
                       </div>
                     </td>
@@ -1676,43 +1677,43 @@ function renderAlertsView() {
       <div class="card">
         <div class="card-head">
           <div>
-            <h3 class="card-title"><code>TapeSend</code> (TAP-10) Expiry Ping Composer</h3>
-            <div class="muted" style="font-size:12px;">Verify container channel keys via <code>api.tapeapi.fun</code> &amp; craft a <code>relay.tapeapi.fun</code> expiry alert.</div>
+            <h3 class="card-title">${t('alerts.composerTitle')}</h3>
+            <div class="muted" style="font-size:12px;">${t('alerts.composerSub')}</div>
           </div>
         </div>
 
         <div class="field">
-          <label><span>Target Canonical Name</span></label>
+          <label><span>${t('alerts.target')}</span></label>
           <div style="display:flex;gap:8px;">
             <input type="text" class="input mono" id="tapeSendTargetInput" value="${esc(state.alertTargetName)}" />
-            <button type="button" class="btn btn-primary" id="checkTapeSendBtn">Check Reachability</button>
+            <button type="button" class="btn btn-primary" id="checkTapeSendBtn">${t('alerts.check')}</button>
           </div>
         </div>
 
         ${state.tapeSendCheck ? `
           <div class="metric-box" style="margin-bottom:12px;">
-            <span class="metric-label">TAPEAPI RESOLVE PROOF (11.1013.TAPE)</span>
+            <span class="metric-label">${t('alerts.proof')}</span>
             ${state.tapeSendCheck.ok && state.tapeSendCheck.result ? `
               <div class="mono" style="font-size:12px;margin-top:4px;">
-                Container: ${shortAddr(state.tapeSendCheck.result.container)} · Holder: ${shortAddr(state.tapeSendCheck.result.holder)}<br/>
-                Opened: ${state.tapeSendCheck.result.opened ? 'Yes ✓' : 'No'} ·
-                ChannelKeys: ${state.tapeSendCheck.result.channelKeys ? '<strong style="color:var(--emerald);">Published (E2E Ready ✓)</strong>' : '<span class="muted">Not published yet (use on-chain owner contact)</span>'}
+                ${t('alerts.resolveLine', { container: shortAddr(state.tapeSendCheck.result.container), holder: shortAddr(state.tapeSendCheck.result.holder) })}<br/>
+                ${state.tapeSendCheck.result.opened ? t('alerts.openedYes') : t('alerts.openedNo')} ·
+                ${state.tapeSendCheck.result.channelKeys ? t('alerts.keysYes') : t('alerts.keysNo')}
               </div>
-            ` : `<div class="mono" style="font-size:12px;color:var(--amber);margin-top:4px;">${esc(state.tapeSendCheck.error || 'Name not indexed on BNB TapeAPI node (L2 containers resolve via RPC directly).')}</div>`}
+            ` : `<div class="mono" style="font-size:12px;color:var(--amber);margin-top:4px;">${esc(state.tapeSendCheck.error || t('alerts.notIndexed'))}</div>`}
           </div>
         ` : ''}
 
         <div class="field">
-          <label><span>Advisory Note</span></label>
+          <label><span>${t('alerts.note')}</span></label>
           <textarea class="textarea" rows="3" id="tapeSendNoteInput">${esc(state.tapeSendNote)}</textarea>
         </div>
 
         <div class="field">
           <label>
-            <span>Structured TAP-10 Relay Payload</span>
-            <button type="button" class="chip" id="copyTapeSendPayloadBtn">Copy JSON</button>
+            <span>${t('alerts.payload')}</span>
+            <button type="button" class="chip" id="copyTapeSendPayloadBtn">${t('alerts.copyJson')}</button>
           </label>
-          <div class="calldata-box" style="white-space:pre;">${esc(tsPayload)}</div>
+          <div class="calldata-box" style="white-space:pre-wrap;word-break:break-all;">${esc(tsPayload)}</div>
         </div>
       </div>
     </div>
@@ -1778,20 +1779,20 @@ function bindCanvasEvents() {
 
   const execHolderScan = async (addr) => {
     const clean = String(addr || '').trim();
-    if (!clean) return toast('Connect wallet or enter a 0x holder address', 'warn');
+    if (!clean) return toast(t('toast.holderNeedAddr'), 'warn');
     state.holderScanInput = clean;
     state.holderScanning = true;
     renderCurrentTab();
     try {
-      toast(`Scanning BNB, X Layer & Base processors for ${shortAddr(clean)}...`);
+      toast(t('toast.holderScanning', { addr: shortAddr(clean) }));
       const found = await scanHolderContainers(clean, state.containers);
       mergeContainers(found);
       state.filters.holderOnly = clean;
       state.filters.chain = 'all';
       state.filters.urgency = 'all';
-      toast(`Found ${found.length} container(s) owned by ${shortAddr(clean)} across 3 chains.`);
+      toast(t('toast.holderFound', { n: found.length, addr: shortAddr(clean) }));
     } catch (err) {
-      toast(err.message || 'Wallet scan failed', 'error');
+      toast(err.message || t('toast.holderFailed'), 'error');
     } finally {
       state.holderScanning = false;
       renderCurrentTab();
@@ -1828,12 +1829,12 @@ function bindCanvasEvents() {
       state.deepScanning = true;
       renderCurrentTab();
       try {
-        toast(`Deep-scanning newest 20 CPUs on ${NETWORKS[ch].name}...`);
+        toast(t('toast.deepScanning', { chain: NETWORKS[ch].name }));
         const res = await deepScanRecentCpus(ch, 20);
         mergeContainers(res.found);
-        toast(`Scanned ${res.scanned} recent CPUs on ${NETWORKS[ch].name}: found ${res.found.length} active container(s).`);
+        toast(t('toast.deepScanned', { scanned: res.scanned, chain: NETWORKS[ch].name, found: res.found.length }));
       } catch (err) {
-        toast(`Deep scan error: ${err.message}`, 'error');
+        toast(t('toast.deepScanError', { msg: err.message }), 'error');
       } finally {
         state.deepScanning = false;
         renderCurrentTab();
@@ -1858,14 +1859,14 @@ function bindCanvasEvents() {
     if (!state.inspected) return;
     const blob = buildExpiryIcs(state.inspected);
     triggerDownload(blob, `renew-${state.inspected.canonicalName}.ics`);
-    toast(`Downloaded calendar reminder (.ics) with 30d & 7d alerts for ${state.inspected.uri}`);
+    toast(t('toast.icsDownloaded', { uri: state.inspected.uri }));
   });
   document.getElementById('downloadZipBtn')?.addEventListener('click', () => {
     if (state.inspected) downloadContainerZipBackup(state.inspected);
   });
   document.getElementById('copyRevokeOpBtn')?.addEventListener('click', () => {
     if (!state.inspected) return;
-    copyText(buildRevokeOperatorCalldata(state.inspected.container), 'Copied emergency revoke calldata');
+    copyText(buildRevokeOperatorCalldata(state.inspected.container), t('toast.copiedRevoke'));
   });
   document.getElementById('simRevokeOpBtn')?.addEventListener('click', async () => {
     const c = state.inspected;
@@ -1873,7 +1874,7 @@ function bindCanvasEvents() {
     const data = buildRevokeOperatorCalldata(c.container);
     const fromAddr = getWalletState().address || c.holder;
     const res = await simulateTx(c.chain, { from: fromAddr, to: NETWORKS[c.chain].registry, data, valueWei: 0n });
-    state.revokeSimResult = res.ok ? `✓ Revoke simulation passed as ${shortAddr(fromAddr)}` : `✕ Reverted: ${res.error}`;
+    state.revokeSimResult = res.ok ? t('renew.revokePass', { addr: shortAddr(fromAddr) }) : t('renew.revokeRevert', { error: res.error });
     renderCurrentTab();
   });
   document.getElementById('execRevokeOpBtn')?.addEventListener('click', async () => {
@@ -1882,9 +1883,9 @@ function bindCanvasEvents() {
     try {
       const data = buildRevokeOperatorCalldata(c.container);
       const { txHash } = await sendWalletTx(c.chain, { to: NETWORKS[c.chain].registry, data, valueWei: 0n });
-      toast(`Emergency operator revoke sent: ${txHash.slice(0, 14)}…`);
+      toast(t('toast.revokeSent', { hash: txHash.slice(0, 14) }));
     } catch (err) {
-      toast(err.message || 'Revoke cancelled', 'error');
+      toast(err.message || t('toast.revokeCancelled'), 'error');
     }
   });
 
@@ -1903,11 +1904,11 @@ function bindCanvasEvents() {
 
   document.getElementById('copyBindCalldataBtn')?.addEventListener('click', () => {
     if (!state.inspected) return;
-    copyText(buildBindCalldata(state.inspected.canonicalName, state.inspected.container, state.renewMonths), 'Copied bind() calldata');
+    copyText(buildBindCalldata(state.inspected.canonicalName, state.inspected.container, state.renewMonths), t('toast.copiedBind'));
   });
   document.getElementById('copySyncCalldataBtn')?.addEventListener('click', () => {
     if (!state.inspected) return;
-    copyText(buildSyncContainerCalldata(state.inspected.canonicalName, state.inspected.container), 'Copied syncContainer() calldata');
+    copyText(buildSyncContainerCalldata(state.inspected.canonicalName, state.inspected.container), t('toast.copiedSync'));
   });
 
   document.getElementById('simBindBtn')?.addEventListener('click', async () => {
@@ -1917,13 +1918,13 @@ function bindCanvasEvents() {
     const data = buildBindCalldata(c.canonicalName, c.container, state.renewMonths);
     const valueWei = c.monthlyFeeWei * BigInt(state.renewMonths);
     const fromAddr = getWalletState().address || c.holder;
-    toast(`Simulating bind(${state.renewMonths}m) via 0-gas eth_call...`);
+    toast(t('toast.simulatingBind', { months: state.renewMonths }));
     const res = await simulateTx(c.chain, { from: fromAddr, to: net.binding, data, valueWei });
     state.simResult = {
       ok: res.ok,
       message: res.ok
-        ? `bind("${c.canonicalName}", ${shortAddr(c.container)}, ${state.renewMonths}) succeeded as ${shortAddr(fromAddr)}!`
-        : `Reverted: ${res.error} (Note: only the effective Circuit NFT holder can call bind, and renewal cannot exceed 10 years ahead).`,
+        ? t('renew.simOk', { name: c.canonicalName, container: shortAddr(c.container), months: state.renewMonths, from: shortAddr(fromAddr) })
+        : t('renew.simRevert', { error: res.error }),
     };
     renderCurrentTab();
   });
@@ -1936,9 +1937,9 @@ function bindCanvasEvents() {
       const data = buildBindCalldata(c.canonicalName, c.container, state.renewMonths);
       const valueWei = c.monthlyFeeWei * BigInt(state.renewMonths);
       const { txHash } = await sendWalletTx(c.chain, { to: net.binding, data, valueWei });
-      toast(`Renewal tx sent! ${txHash.slice(0, 14)}…`);
+      toast(t('toast.renewSent', { hash: txHash.slice(0, 14) }));
     } catch (err) {
-      toast(err.message || 'Transaction cancelled', 'error');
+      toast(err.message || t('toast.txCancelled'), 'error');
     }
   });
 
@@ -1948,9 +1949,9 @@ function bindCanvasEvents() {
     try {
       const data = buildSyncContainerCalldata(c.canonicalName, c.container);
       const { txHash } = await sendWalletTx(c.chain, { to: NETWORKS[c.chain].binding, data, valueWei: 0n });
-      toast(`syncContainer() submitted: ${txHash.slice(0, 14)}…`);
+      toast(t('toast.syncSubmitted', { hash: txHash.slice(0, 14) }));
     } catch (err) {
-      toast(err.message || 'Transaction failed', 'error');
+      toast(err.message || t('toast.txFailed'), 'error');
     }
   });
 
@@ -1970,7 +1971,7 @@ function bindCanvasEvents() {
   document.getElementById('copyOpCalldataBtn')?.addEventListener('click', () => {
     if (!state.inspected) return;
     const ttl = Math.min(OPERATOR_TTL_MAX_SEC, Math.round(Math.min(30, state.operatorTtlDays) * 86400));
-    copyText(buildSetOperatorCalldata(state.inspected.container, state.operatorAddr.trim(), ttl), 'Copied setOperator() calldata');
+    copyText(buildSetOperatorCalldata(state.inspected.container, state.operatorAddr.trim(), ttl), t('toast.copiedSetOp'));
   });
   document.getElementById('execSetOpBtn')?.addEventListener('click', async () => {
     const c = state.inspected;
@@ -1979,9 +1980,9 @@ function bindCanvasEvents() {
       const ttl = Math.min(OPERATOR_TTL_MAX_SEC, Math.round(Math.min(30, state.operatorTtlDays) * 86400));
       const data = buildSetOperatorCalldata(c.container, state.operatorAddr.trim(), ttl);
       const { txHash } = await sendWalletTx(c.chain, { to: NETWORKS[c.chain].registry, data, valueWei: 0n });
-      toast(`Operator authorized! Tx ${txHash.slice(0, 14)}…`);
+      toast(t('toast.opAuthorized', { hash: txHash.slice(0, 14) }));
     } catch (err) {
-      toast(err.message || 'Transaction failed', 'error');
+      toast(err.message || t('toast.txFailed'), 'error');
     }
   });
 
@@ -2039,7 +2040,7 @@ function bindCanvasEvents() {
     renderCurrentTab();
   });
   document.getElementById('exportWatchBtn')?.addEventListener('click', () => {
-    copyText(JSON.stringify(state.watchlist, null, 2), 'Exported Watchlist JSON to clipboard');
+    copyText(JSON.stringify(state.watchlist, null, 2), t('toast.exportedWatch'));
   });
   document.getElementById('addWatchForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2052,7 +2053,7 @@ function bindCanvasEvents() {
         state.watchlist.push({ name: snap.canonicalName, note: snap.label });
         saveWatchlist();
       }
-      toast(`Added ${snap.canonicalName} to Watchlist`);
+      toast(t('toast.watchlistAdded', { name: snap.canonicalName }));
       renderCurrentTab();
     } catch (err) {
       toast(err.message, 'error');
@@ -2071,13 +2072,13 @@ function bindCanvasEvents() {
       const snap = state.containers.find((x) => x.canonicalName.toLowerCase() === target);
       if (snap) {
         triggerDownload(buildExpiryIcs(snap), `renew-${snap.canonicalName}.ics`);
-        toast(`Downloaded .ics reminder for ${snap.uri}`);
+        toast(t('toast.icsFor', { uri: snap.uri }));
       }
     });
   });
   document.getElementById('checkTapeSendBtn')?.addEventListener('click', async () => {
     state.alertTargetName = document.getElementById('tapeSendTargetInput')?.value.trim() || state.alertTargetName;
-    toast(`Checking ${state.alertTargetName} on api.tapeapi.fun...`);
+    toast(t('toast.checkingTapeApi', { name: state.alertTargetName }));
     state.tapeSendCheck = await checkTapeSendReachability(state.alertTargetName);
     renderCurrentTab();
   });
@@ -2087,7 +2088,7 @@ function bindCanvasEvents() {
   });
   document.getElementById('copyTapeSendPayloadBtn')?.addEventListener('click', () => {
     const box = canvas.querySelector('.calldata-box');
-    if (box) copyText(box.textContent, 'Copied TAP-10 Relay Payload JSON');
+    if (box) copyText(box.textContent, t('toast.copiedTap10'));
   });
 }
 
@@ -2160,7 +2161,7 @@ async function refreshAllLiveTelemetry() {
           short: net.short,
           currency: net.currency,
           chainId: net.chainId,
-          error: err?.message || 'RPC unavailable',
+          error: err?.message || t('toast.rpcUnavailable'),
         };
         updateSidebarRpc();
         scheduleRender();
@@ -2205,10 +2206,24 @@ async function refreshAllLiveTelemetry() {
   scheduleRender();
 }
 
+function refreshLanguageUi() {
+  if (!state.tapeSendNote || isDefaultTapeSendNote(state.tapeSendNote)) {
+    state.tapeSendNote = t('alerts.defaultNote');
+  }
+  updateWalletUi();
+  updateSidebarRpc();
+  renderCurrentTab();
+}
+
 function initStaticChrome() {
   // Restore theme (Black Diamond default)
   const savedTheme = localStorage.getItem(THEME_STORAGE_KEY) || 'diamond';
   document.documentElement.setAttribute('data-theme', savedTheme);
+
+  document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
+    btn.addEventListener('click', () => setLang(btn.getAttribute('data-lang-btn')));
+  });
+  onLangChange(() => refreshLanguageUi());
 
   document.getElementById('themeToggleBtn')?.addEventListener('click', () => {
     const cur = document.documentElement.getAttribute('data-theme');
@@ -2273,7 +2288,7 @@ function initStaticChrome() {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    toast(`Downloaded ${state.proofFilename}`);
+    toast(t('toast.downloadedFile', { name: state.proofFilename }));
   });
 
   // Refresh & Wallet
@@ -2281,7 +2296,7 @@ function initStaticChrome() {
   document.getElementById('connectWalletBtn')?.addEventListener('click', async () => {
     try {
       await connectWallet();
-      toast('Wallet connected');
+      toast(t('toast.walletConnected'));
     } catch (err) {
       toast(err.message, 'warn');
     }
@@ -2301,6 +2316,8 @@ function initStaticChrome() {
 }
 
 async function boot() {
+  initI18n();
+  if (!state.tapeSendNote) state.tapeSendNote = t('alerts.defaultNote');
   state.watchlist = loadWatchlist();
   // Instant 0ms initial rows (restored from warm session cache or deterministic seed skeletons)
   if (!restoreFastSessionCache()) {
